@@ -14,12 +14,12 @@ For a local run with Node.js 22 or newer, use `npm ci`, `npm run build`, then `n
 
 ## The first minute
 
-1. Start a call. Use Chrome or Edge on localhost or HTTPS. Allow microphone access when prompted, then say **“Ek do teen chaar.”** You can also enter `1234` using the keypad or typed fallback.
-2. Say **“Pehla”** to choose **OS 214/2019**. Ask **“Agli tareekh kab hai?”** The sample answer is **Friday, 4 December 2026**. The source panel shows the 20 November order and its 26 November review.
-3. Ask **“Pichhli baar kya hua?”** then **“Kya lana hai?”** The verified order requires Ramkali, as the plaintiff, to file a certified khatauni copy.
-4. Say **“Dobara”** to repeat the answer and **“Kisi se baat karni hai”** to queue a callback. Say **“Band karo”** or press **#** to hang up.
+1. Start a call—or click **Try missed-call ringback** (`मिस्ड कॉल टेस्ट करें`) to simulate a zero-balance missed-call callback. Use Chrome or Edge on localhost or HTTPS. Allow microphone access when prompted, then say **“Ek do teen chaar”** (spoken `"double"` digits like `"double ek double do"` also work). You can also enter `1234` using the keypad or typed fallback.
+2. Say **“Pehla”** or **“Pehla maamla”** to choose **OS 214/2019** (shown in the active case pill). Ask **“Agli tareekh kab hai?”** or tap a quick prompt chip. The sample answer is **Friday, 4 December 2026**. The source panel shows the 20 November order and its 26 November review.
+3. Ask **“Pichhli baar kya hua?”**, **“Kya lana hai?”**, or **“Poori jaankari batao”** (keypad **5**) for a combined pre-hearing brief. The verified order requires Ramkali, as the plaintiff, to file a certified khatauni copy. You can also ask **“Kaun sa court hai?”** or **“Kya poochh sakte hain?”**.
+4. Say **“Dheere bolo”** (or toggle **0.75× Slow voice**) to slow down and repeat the last answer across browser TTS and Sarvam Bulbul, **“Dobara”** to repeat, **“Case jeetungi?”** to verify legal-advice refusal with Ramkali’s saved legal-aid contact, and **“Kisi se baat karni hai”** to queue a callback. Say **“Band karo”** or press **#** to hang up.
 
-The keypad uses **1** for the next date, **2** for the last order, **3** for documents, **4** for personal attendance, **9** to repeat, and **0** for help. Callers can see the same Hindi answer on screen when sound is unavailable.
+The keypad uses **1** for the next date, **2** for the last order, **3** for documents, **4** for personal attendance, **5** for the full pre-hearing brief, **9** to repeat, and **0** for help/callback (also available while picking a case). Callers can see the same Hindi and Roman-Hindi answer on screen when sound is unavailable.
 
 | PIN | Synthetic scenario |
 | --- | --- |
@@ -57,14 +57,14 @@ Call state → PIN + consent → authorised case → intent
 Volunteer desk → reviewed order or correction → SQLite → consented reminders
 ```
 
-TypeScript runs in both the React simulator and the Express server. The server keeps case orders separate from case-register updates, computes weekdays, and fills fixed Hindi answer templates. The review status, source date, party role and expiry gate the answer. Logs record recognised intent and outcome without storing audio, PINs or utterance text. Volunteers can record consent separately, cancel reminders by withdrawing consent, and delete a synthetic enrolment.
+TypeScript runs in both the React simulator and the Express server. The server keeps case orders separate from case-register updates, computes weekdays, and fills fixed Hindi answer templates across Hindi, Hinglish, and Sitapur/Awadhi rural phrasing. The review status, source date, party role and expiry gate the answer—including full pre-hearing briefs (`summary`) and court info (`court_info`). Logs record recognised intent and outcome without storing audio, PINs or utterance text, and surface anonymised **Call activity & grounding** metrics in the volunteer desk. Volunteers can record consent separately, store a reviewed **legal-aid / lawyer contact** per caller, use **Suggest from order** to pre-fill draft facts from pasted court orders before manual approval, cancel reminders by withdrawing consent, and delete a synthetic enrolment.
 
 ## Integrations and validation
 
-- The browser provides speech recognition and synthesis where supported. Chrome and Edge differ by installed voices, permissions, network and operating system. Recognition may use the browser vendor's service. Use the keypad for a private PIN and typed fallback for rehearsal when microphone access fails.
-- Optional `SARVAM_API_KEY` enables server-side Saaras transcription after sign-in and Bulbul for spoken responses. The key stays on the server. The simulator works without it. [Sarvam speech API](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), [Sarvam synthesis API](https://docs.sarvam.ai/api-reference/text-to-speech/convert)
-- `TELEPHONY_PROVIDER`, `TELEPHONY_ACCOUNT_ID`, and `TELEPHONY_API_TOKEN` are optional adapter settings. The adapter reports its status and leaves all calls and reminder delivery in the simulator.
-- `npm test` runs the deterministic intent, date, number and grounding tests, including a 30-pair factual evaluation. See [the evaluation report](docs/eval-results.md) and [the five-user test sheet](docs/user-test-sheet.md).
+- The browser provides speech recognition and synthesis where supported, with live voice-bar feedback, manual stop-to-send interim capture, and adjustable `0.75×` / `0.95×` playback pacing. Chrome and Edge differ by installed voices, permissions, network and operating system. Recognition may use the browser vendor's service. Use the keypad for a private PIN and typed fallback or quick prompt chips for rehearsal when microphone access fails.
+- Optional `SARVAM_API_KEY` enables server-side Saaras transcription after sign-in (with live RMS mic level metering) and Bulbul for spoken responses (with pace control). The key stays on the server. The simulator works without it. [Sarvam speech API](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), [Sarvam synthesis API](https://docs.sarvam.ai/api-reference/text-to-speech/convert)
+- `TELEPHONY_PROVIDER` (`exotel`, `twilio`, or `vobiz`), `TELEPHONY_ACCOUNT_ID`, and `TELEPHONY_API_TOKEN` are optional adapter settings, alongside a Hindi IVR VoiceXML webhook (`POST /api/call/voice-webhook`) that bridges DTMF `Digits` and `SpeechResult` into the same `CallService`. Without provider credentials, the adapter reports `unconfigured` and leaves all calls and reminder delivery in the simulator.
+- `npm test` runs 205 deterministic intent, date, number, session, VoiceXML, and grounding tests, including a 30-pair factual evaluation. See [the evaluation report](docs/eval-results.md) and [the five-user test sheet](docs/user-test-sheet.md).
 
 Tareekh has synthetic case data, a manually advanced clock, a single demo volunteer account, and simulated callback and reminder delivery. It gives record explanations only. A real pilot would require a legal-aid partner, access controls by assigned case, secure consented contact storage, verified directory information, and operational review and callback capacity.
 
