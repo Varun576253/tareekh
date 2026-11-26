@@ -1,7 +1,10 @@
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
+
+if (existsSync('.env')) process.loadEnvFile?.('.env');
 import { openDatabase } from './db.js';
 import { seedDatabase } from './seed.js';
 import { createCallService } from './session.js';
