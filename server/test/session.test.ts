@@ -3,6 +3,7 @@ import { openDatabase, setClock } from '../src/db.js';
 import { dispatchDueReminders } from '../src/reminders.js';
 import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
+import { renderVoiceXml } from '../src/telephony.js';
 
 let db: ReturnType<typeof openDatabase>;
 let calls: ReturnType<typeof createCallService>;
@@ -86,5 +87,25 @@ describe('call turns', () => {
     expect(calls.input(line, sessionId, 'key', '9').source).toBeUndefined();
     expect(calls.input(line, sessionId, 'key', '0').event).toBe('callback');
     expect(db.prepare('SELECT caller_id, case_id FROM callbacks').get()).toEqual({ caller_id: null, case_id: null });
+  });
+
+  it('shares the saved legal-aid contact on advice queries and answers menu requests', () => {
+    const { sessionId } = calls.start(line, false);
+    calls.input(line, sessionId, 'text', '1234');
+    calls.input(line, sessionId, 'key', '1');
+    const menu = calls.input(line, sessionId, 'speech', 'क्या पूछ सकते हैं?', 0.9);
+    expect(menu).toMatchObject({ intent: 'menu', answered: true });
+    const advice = calls.input(line, sessionId, 'speech', 'case jeetungi?', 0.9);
+    expect(advice).toMatchObject({ intent: 'advice', answered: false });
+    expect(advice.text).toContain('Sitapur DLSA Legal Aid Desk');
+  });
+
+  it('renders valid Hindi IVR VoiceXML for active and ended turns', () => {
+    const start = calls.start(line, false);
+    const gatherXml = renderVoiceXml(start);
+    expect(gatherXml).toContain('<Gather input="dtmf speech" language="hi-IN"');
+    expect(gatherXml).toContain('numDigits="4"');
+    const ended = calls.input(line, start.sessionId, 'key', '#');
+    expect(renderVoiceXml(ended)).toContain('<Hangup/>');
   });
 });

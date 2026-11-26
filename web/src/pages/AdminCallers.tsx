@@ -32,14 +32,18 @@ export function AdminCallers({ data, mutate, busy }: { data: AdminData; mutate: 
     const fields = new FormData(form);
     const saved = await mutate('/enrol', 'POST', {
       name: fields.get('name'), phoneMasked: fields.get('phoneMasked'), pin: fields.get('pin'),
-      caseId: Number(fields.get('caseId')), role: fields.get('role'), sharedPhone: fields.has('sharedPhone'), ...consentValues(fields),
+      caseId: Number(fields.get('caseId')), role: fields.get('role'), sharedPhone: fields.has('sharedPhone'),
+      lawyerContact: fields.get('lawyerContact') || undefined, ...consentValues(fields),
     }, 'Caller enrolled and linked to the selected synthetic case.');
     if (saved) form.reset();
   }
 
   function updateConsent(event: FormEvent<HTMLFormElement>, caller: AdminCaller) {
     event.preventDefault();
-    void mutate(`/callers/${caller.id}/consent`, 'PATCH', consentValues(new FormData(event.currentTarget)), 'Consent saved. Reminder eligibility was checked again.');
+    const fields = new FormData(event.currentTarget);
+    void mutate(`/callers/${caller.id}/consent`, 'PATCH', {
+      ...consentValues(fields), lawyerContact: String(fields.get('lawyerContact') ?? '').trim(),
+    }, 'Consent saved. Reminder eligibility was checked again.');
   }
 
   return <div className="admin-two-columns callers-grid">
@@ -53,6 +57,7 @@ export function AdminCallers({ data, mutate, busy }: { data: AdminData; mutate: 
           <label>Confirmed role<select required name="role" defaultValue=""><option value="">Choose a role</option>{Object.entries(roleNames).map(([role, title]) => <option key={role} value={role}>{title}</option>)}</select></label>
         </div>
         <label>Private PIN<input required name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="new-password" placeholder="Four digits" /></label>
+        <label>Legal-aid / lawyer contact (optional)<input name="lawyerContact" maxLength={150} placeholder="e.g. Sitapur DLSA Desk (05862-240100)" /></label>
         <label className="check-field"><input type="checkbox" name="sharedPhone" />Shared phone</label>
         <ConsentFields />
         <button className="button primary-button" type="submit" disabled={busy} data-testid="enrol-caller">Enrol caller</button>
@@ -65,7 +70,8 @@ export function AdminCallers({ data, mutate, busy }: { data: AdminData; mutate: 
         {callers.map((caller) => <details className="caller-row" key={caller.id} data-testid={`caller-${caller.id}`}>
           <summary><span><strong>{caller.name}</strong><small>{caller.phoneMasked} · {caller.sharedPhone ? 'Shared phone' : 'Private phone'}</small></span><Icon name="chevron" size={17} /></summary>
           <ul className="caller-links">{caller.links.map(({ caseId, role }) => <li key={caseId}>{data.cases.find(({ id }) => id === caseId)?.caseNo ?? '—'} · {roleNames[role]}</li>)}</ul>
-          <form className="admin-form" key={`${caller.consentSpoken}-${caller.consentReminders}-${caller.consentAlternative}`} onSubmit={(event) => updateConsent(event, caller)}>
+          <form className="admin-form" key={`${caller.consentSpoken}-${caller.consentReminders}-${caller.consentAlternative}-${caller.lawyerContact ?? ''}`} onSubmit={(event) => updateConsent(event, caller)}>
+            <label>Legal-aid / lawyer contact (optional)<input name="lawyerContact" maxLength={150} defaultValue={caller.lawyerContact ?? ''} placeholder="Reviewed legal-aid or lawyer contact" /></label>
             <ConsentFields caller={caller} />
             <button className="button secondary-button" type="submit" disabled={busy}>Save consent</button>
           </form>

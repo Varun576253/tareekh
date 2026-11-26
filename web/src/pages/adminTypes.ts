@@ -16,6 +16,7 @@ export interface AdminCaller {
   consentSpoken: boolean;
   consentReminders: boolean;
   consentAlternative: boolean;
+  lawyerContact?: string;
   links: { caseId: number; role: Role }[];
 }
 
@@ -72,6 +73,12 @@ export interface AdminData {
   reminders: Reminder[];
   callbacks: Callback[];
   telephony: { status: string };
+  metrics?: {
+    totalTurns: number;
+    answeredTurns: number;
+    repeatTurns: number;
+    byIntent: { intent: string; count: number; answered: number }[];
+  };
 }
 
 export type AdminMutation = (path: string, method: string, body: object | undefined, success: string | ((data: { triggered?: number }) => string)) => Promise<boolean>;

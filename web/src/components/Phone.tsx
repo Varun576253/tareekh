@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { Icon } from './Icon';
 import { Keypad } from './Keypad';
 import type { Stage } from '../api';
@@ -9,6 +10,7 @@ interface PhoneProps {
   working: boolean;
   listening: boolean;
   speaking: boolean;
+  micLevel: number;
   supported: boolean;
   muted: boolean;
   keypad: boolean;
@@ -38,7 +40,10 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
       </div>
 
       <div className="phone-mic-area">
-        <span className={`call-pill${active ? ' on-call' : ''}`} data-testid="call-stage"><span />{title}</span>
+        <span className={`call-pill${active ? ' on-call' : ''}`} data-testid="call-stage">
+          <span />{title}
+          {(state.listening || state.speaking) && <i className="voice-bars" aria-hidden="true"><b /><b /><b /></i>}
+        </span>
         <div className="mic-stage">
           <button
             className="phone-round volume-control" type="button" aria-label={state.muted ? t.unmute : t.mute}
@@ -46,6 +51,7 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
           ><Icon name={state.muted ? 'mute' : 'volume'} size={23} /></button>
           <button
             className={`mic-button${state.listening ? ' is-listening' : ''}`} data-testid={active ? 'talk' : 'start-call'}
+            style={state.listening ? { '--mic-level': state.micLevel } as CSSProperties : undefined}
             type="button" aria-label={micLabel} disabled={state.working || (active && !state.supported)} onClick={state.onMic}
           ><Icon name={state.listening ? 'waveform' : 'mic'} size={34} /></button>
           <button className="phone-round" type="button" aria-expanded={state.keypad} aria-label={state.keypad ? t.hide : t.show}

@@ -301,13 +301,25 @@ export function createCallService(db: Db) {
     return reply(session, ++session.unheard >= 2 ? fallback : prompts.unsure, { intent: 'unknown' });
   }
 
+  function adviceTurn(session: Session) {
+    if (!speakAllowed(session)) return logged(session, 'advice', reply(session, prompts.advice, { answered: false }));
+    const row = db.prepare('SELECT lawyer_contact FROM callers WHERE id = ?').get(session.callerId!) as { lawyer_contact: string | null } | undefined;
+    const contact = row?.lawyer_contact?.trim();
+    if (!contact) return logged(session, 'advice', reply(session, prompts.advice, { answered: false }));
+    return logged(session, 'advice', reply(session, {
+      text: `मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। आपका दर्ज कानूनी सहायता संपर्क: ${contact}। स्वयंसेवक से बात करने के लिए शून्य दबाइए।`,
+      gloss: `Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Aapka darj kaanooni sahayata sampark: ${contact}. Swayamsevak se baat karne ke liye zero dabaaiye.`,
+    }, { answered: false }));
+  }
+
   function resolveIntent(session: Session, intent: Intent) {
     if (intent === 'callback') return callback(session);
+    if (intent === 'menu') return logged(session, 'menu', reply(session, prompts.menu, { answered: true }));
     if (intent === 'repeat') {
       return session.lastIntent ? answer(session, session.lastIntent, true)
         : logged(session, 'repeat', reply(session, prompts.menu));
     }
-    if (intent === 'advice') return logged(session, 'advice', reply(session, prompts.advice, { answered: false }));
+    if (intent === 'advice') return adviceTurn(session);
     if (isQuestion(intent)) return answer(session, intent);
     return logged(session, 'unknown', askAgain(session));
   }

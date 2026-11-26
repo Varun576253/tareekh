@@ -104,7 +104,7 @@ export function intentLabel(intent: string, language: Language) {
     next_date: [hi.nextDate, en.nextDate], last_order: [hi.lastOrder, en.lastOrder],
     documents: [hi.documents, en.documents], attendance: [hi.attendance, en.attendance],
     repeat: [hi.repeat, en.repeat], callback: [hi.callback, en.callback], end: [hi.hangup, en.hangup],
-    advice: ['कानूनी सलाह', 'Legal advice'], unknown: ['सवाल स्पष्ट नहीं', 'Question unclear'],
+    advice: ['कानूनी सलाह', 'Legal advice'], menu: ['विकल्प', 'Menu'], unknown: ['सवाल स्पष्ट नहीं', 'Question unclear'],
     pin: [hi.privatePin, en.privatePin], case_pick: [hi.choose, en.choose],
   };
   const label = labels[intent];

@@ -9,14 +9,15 @@ type DemoCaller = {
   shared?: boolean;
   reminders?: boolean;
   alternative?: boolean;
+  lawyerContact?: string;
 };
 
 export const DEMO_CALLERS: DemoCaller[] = [
-  { id: 1, name: 'Ramkali', pin: '1234', cases: [{ id: 1, role: 'plaintiff' }, { id: 3, role: 'plaintiff' }], shared: true, reminders: true },
+  { id: 1, name: 'Ramkali', pin: '1234', cases: [{ id: 1, role: 'plaintiff' }, { id: 3, role: 'plaintiff' }], shared: true, reminders: true, lawyerContact: 'Sitapur DLSA Legal Aid Desk (05862-240100)' },
   { id: 2, name: 'Ramkali', pin: '2345', cases: [{ id: 2, role: 'plaintiff' }], shared: true },
   { id: 3, name: 'Meena', pin: '3456', cases: [{ id: 4, role: 'plaintiff' }] },
   { id: 4, name: 'Savitri', pin: '4567', cases: [{ id: 5, role: 'plaintiff' }], reminders: true },
-  { id: 5, name: 'Gulab', pin: '5678', cases: [{ id: 6, role: 'plaintiff' }], reminders: true, alternative: true },
+  { id: 5, name: 'Gulab', pin: '5678', cases: [{ id: 6, role: 'plaintiff' }], reminders: true, alternative: true, lawyerContact: 'Sitapur DLSA Legal Aid Desk (05862-240100)' },
   { id: 6, name: 'Asha', pin: '6789', cases: [{ id: 7, role: 'plaintiff' }], reminders: true },
   { id: 7, name: 'Parvati', pin: '7890', cases: [{ id: 8, role: 'plaintiff' }] },
   { id: 8, name: 'Chandrakali', pin: '8901', cases: [{ id: 9, role: 'plaintiff' }] },
@@ -99,12 +100,12 @@ export function seedDatabase(db: Db): void {
     if (db.prepare("SELECT 1 FROM settings WHERE key = 'seeded'").get()) return;
     const addCase = db.prepare('INSERT INTO cases(id,case_no,court,plaintiff,defendant) VALUES (?,?,?,?,?)');
     cases.forEach(([number, plaintiff, defendant], index) => addCase.run(index + 1, number, court, plaintiff, defendant));
-    const addCaller = db.prepare('INSERT INTO callers(id,name,phone_masked,pin_hash,shared_phone,consent_spoken,consent_reminders,consent_alternative)'
-      + ' VALUES (?,?,?,?,?,1,?,?)');
+    const addCaller = db.prepare('INSERT INTO callers(id,name,phone_masked,pin_hash,shared_phone,consent_spoken,consent_reminders,consent_alternative,lawyer_contact)'
+      + ' VALUES (?,?,?,?,?,1,?,?,?)');
     const linkCase = db.prepare('INSERT INTO caller_cases(caller_id,case_id,role,scope) VALUES (?,?,?,?)');
     for (const caller of DEMO_CALLERS) {
       addCaller.run(caller.id, caller.name, '•••• ••' + String(4100 + caller.id), hashPin(caller.pin),
-        Number(Boolean(caller.shared)), Number(Boolean(caller.reminders)), Number(Boolean(caller.alternative)));
+        Number(Boolean(caller.shared)), Number(Boolean(caller.reminders)), Number(Boolean(caller.alternative)), caller.lawyerContact ?? null);
       for (const linked of caller.cases) linkCase.run(caller.id, linked.id, linked.role, linked.scope ?? 'full');
     }
     addOrder(db, {

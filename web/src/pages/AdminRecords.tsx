@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { formatDate } from '../api';
 import { Icon } from '../components/Icon';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
@@ -15,11 +15,85 @@ function factPreview(fact: Fact) {
   return String(fact.value.gloss || fact.value.text || '');
 }
 
+function suggestDateFromOrder(rawText: string): { date: string; quote: string } | null {
+  const listMatch = rawText.match(/(List\s+on\s+(\d{1,2})[./-](\d{1,2})[./-](\d{4})\.?)/i);
+  if (listMatch) {
+    const [, quote, dd, mm, yyyy] = listMatch;
+    return { date: `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`, quote };
+  }
+  const isoMatch = rawText.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  if (isoMatch) return { date: isoMatch[1], quote: isoMatch[1] };
+  const dmyMatch = rawText.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/);
+  if (dmyMatch) {
+    const [quote, dd, mm, yyyy] = dmyMatch;
+    return { date: `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`, quote };
+  }
+  return null;
+}
+
 function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutation; busy: boolean }) {
   const [kind, setKind] = useState<FactKind>('next_date');
   const [none, setNone] = useState(false);
+  const [hint, setHint] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
   const supportsNone = kind === 'document' || kind === 'attendance';
   const requireRole = supportsNone && !none;
+
+  function suggestDraft() {
+    const form = formRef.current;
+    if (!form) return;
+    const setField = (name: string, value: string) => {
+      const el = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null;
+      if (el) el.value = value;
+    };
+    setHint('');
+    if (kind === 'next_date') {
+      const found = suggestDateFromOrder(order.rawText);
+      if (!found) { setHint('No date pattern found in this order text.'); return; }
+      setField('date', found.date);
+      setField('supportingText', found.quote);
+      setHint('Draft filled from order text. Verify before adding.');
+      return;
+    }
+    if (kind === 'document') {
+      const match = order.rawText.match(/(?:(Plaintiff|Defendant)\s+to\s+(file|bring)\s+(certified\s+copy\s+of\s+)?([A-Za-z][A-Za-z\s-]{1,40})\.?)/i);
+      if (!match) {
+        setNone(true);
+        setHint('No explicit document directive detected — marked none. Verify against the order.');
+        return;
+      }
+      const [quote, party, action, certified, doc] = match;
+      setNone(false);
+      queueMicrotask(() => {
+        setField('role', party.toLowerCase());
+        setField('action', action.toLowerCase());
+        setField('gloss', doc.trim());
+        const certBox = form.elements.namedItem('certified') as HTMLInputElement | null;
+        if (certBox) certBox.checked = Boolean(certified);
+        setField('supportingText', quote);
+      });
+      setHint('Draft filled — enter the Hindi document name and verify.');
+      return;
+    }
+    if (kind === 'attendance') {
+      const match = order.rawText.match(/(?:(Plaintiff|Defendant)\s+shall\s+appear\s+in\s+person\.?)/i);
+      if (!match) {
+        setNone(true);
+        setHint('No personal appearance directive detected — marked none. Verify against the order.');
+        return;
+      }
+      setNone(false);
+      queueMicrotask(() => {
+        setField('role', match[1].toLowerCase());
+        setField('supportingText', match[0]);
+      });
+      setHint('Personal appearance draft filled. Verify before adding.');
+      return;
+    }
+    const firstSentence = order.rawText.split(/(?<=[.।])\s+/)[0]?.trim();
+    if (firstSentence) setField('supportingText', firstSentence);
+    setHint('Quoted first sentence. Enter Hindi and Roman gloss.');
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,10 +112,14 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
   }
 
   return (
-    <form className="admin-form fact-form" onSubmit={(event) => void submit(event)} data-testid="fact-form">
-      <h4>Extract a fact</h4>
+    <form ref={formRef} className="admin-form fact-form" onSubmit={(event) => void submit(event)} data-testid="fact-form">
+      <div className="suggest-row">
+        <h4>Extract a fact</h4>
+        <button className="button light-button" type="button" disabled={busy} onClick={suggestDraft}>Suggest from order</button>
+      </div>
+      {hint && <p className="field-help">{hint}</p>}
       <div className="form-grid">
-        <label>Fact type<select value={kind} data-testid="fact-kind" onChange={(event) => { setKind(event.target.value as FactKind); setNone(false); }}>
+        <label>Fact type<select value={kind} data-testid="fact-kind" onChange={(event) => { setKind(event.target.value as FactKind); setNone(false); setHint(''); }}>
           {Object.entries(factNames).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
         </select></label>
         {kind !== 'next_date' && !none && <label>Applies to<select name="role" required={requireRole} defaultValue="" data-testid="fact-role">

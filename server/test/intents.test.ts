@@ -39,6 +39,7 @@ const utterances: Record<Intent, string[]> = {
     'case jeetungi?', 'kya karun?', 'क्या करना चाहिए', 'मैं केस जीतूंगी क्या?', 'will I win the case?',
     'what should i do?', 'kya hoga agar main nahi gayi', 'क्या होगा अगर मैं नहीं आई?', 'vakil ka number',
   ],
+  menu: ['menu', 'options', 'क्या पूछ सकते हैं?', 'विकल्प बताओ', 'kya pooch sakte hain'],
   unknown: ['namaste', 'hello hello', '', 'mera gaon biswan hai', 'weather in Sitapur', 'theek hai'],
 };
 

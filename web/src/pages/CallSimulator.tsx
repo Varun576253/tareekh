@@ -22,6 +22,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [keypadPin, setKeypadPin] = useState('');
   const [pending, setPending] = useState(false);
   const [listening, setListening] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(storedMute);
   const [interim, setInterim] = useState('');
@@ -75,6 +76,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     capture.current = null;
     setInterim('');
     setListening(false);
+    setMicLevel(0);
   }
 
   function clearPlayback() {
@@ -93,7 +95,10 @@ export function CallSimulator({ language, status }: { language: Language; status
     const events = {
       interim(text: string) {
         setInterim(reply.stage === 'pin' && text ? '●' : text);
-        if (!text) { capture.current = null; setListening(false); }
+        if (!text) { capture.current = null; setListening(false); setMicLevel(0); }
+      },
+      level(value: number) {
+        setMicLevel(value);
       },
       result(text: string, confidence?: number) {
         capture.current = null;
@@ -296,7 +301,7 @@ export function CallSimulator({ language, status }: { language: Language; status
 
       <div className="simulator-grid">
         <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}
-          listening={listening} speaking={speaking} muted={muted} onMic={pressMic} onMute={toggleMute}
+          listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} onMic={pressMic} onMute={toggleMute}
           onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')} />
         <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}

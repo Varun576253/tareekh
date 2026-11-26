@@ -98,15 +98,25 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
 
   router.get('/', (_req, res) => {
     const callers = db.prepare(`SELECT id, name, phone_masked AS phoneMasked, shared_phone AS sharedPhone,
-      consent_spoken AS consentSpoken, consent_reminders AS consentReminders, consent_alternative AS consentAlternative
+      consent_spoken AS consentSpoken, consent_reminders AS consentReminders, consent_alternative AS consentAlternative,
+      lawyer_contact AS lawyerContact
       FROM callers ORDER BY id`).all() as Record<string, unknown>[];
     const findLinks = db.prepare('SELECT case_id AS caseId, role FROM caller_cases WHERE caller_id = ? ORDER BY case_id');
+    const summary = db.prepare(`SELECT COUNT(*) AS totalTurns, COALESCE(SUM(answered), 0) AS answeredTurns,
+      COALESCE(SUM(needed_repeat), 0) AS repeatTurns FROM call_log`).get() as {
+      totalTurns: number; answeredTurns: number; repeatTurns: number;
+    };
+    const byIntent = db.prepare(`SELECT intent, COUNT(*) AS count, COALESCE(SUM(answered), 0) AS answered
+      FROM call_log GROUP BY intent ORDER BY count DESC, intent ASC`).all() as {
+      intent: string; count: number; answered: number;
+    }[];
     res.json({
       clock: nowIso(db),
       cases: db.prepare('SELECT id, case_no AS caseNo, court, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
       callers: callers.map((caller) => ({
         ...caller, sharedPhone: !!caller.sharedPhone, consentSpoken: !!caller.consentSpoken,
         consentReminders: !!caller.consentReminders, consentAlternative: !!caller.consentAlternative,
+        lawyerContact: typeof caller.lawyerContact === 'string' ? caller.lawyerContact : undefined,
         links: findLinks.all(caller.id),
       })),
       orders: db.prepare(`SELECT id, case_id AS caseId, order_date AS orderDate, raw_text AS rawText,
@@ -129,13 +139,20 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         a.reason, a.created_at AS createdAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
         LEFT JOIN cases k ON k.id = a.case_id ORDER BY a.id DESC`).all(),
       telephony: telephony.status(),
+      metrics: { ...summary, byIntent },
     });
   });
 
+  function optionalContact(value: unknown): string | null {
+    if (value === undefined || value === null || value === '') return null;
+    return clean(value, 150, 'the legal-aid contact');
+  }
+
   router.post('/enrol', (req, res) => {
-    const { name, phoneMasked, pin, sharedPhone, consentSpoken, consentReminders, consentAlternative = false, caseId, role } = req.body ?? {};
+    const { name, phoneMasked, pin, sharedPhone, consentSpoken, consentReminders, consentAlternative = false, caseId, role, lawyerContact } = req.body ?? {};
     const label = clean(name, 100, 'the caller name');
     const phone = clean(phoneMasked, 25, 'a masked phone label');
+    const contact = optionalContact(lawyerContact);
     check(/^[xX*•+()\d -]+$/.test(phone) && /[*xX•]/.test(phone) && (phone.match(/\d/g)?.length ?? 0) <= 4,
       'Mask the phone number and keep at most four visible digits.');
     check(typeof pin === 'string' && /^\d{4}$/.test(pin), 'Enter a four-digit PIN.');
@@ -147,9 +164,9 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       const existing = db.prepare('SELECT pin_hash FROM callers').all() as { pin_hash: string }[];
       check(!existing.some(({ pin_hash }) => verifyPin(pin, pin_hash)), 'Choose a different demo PIN.', 409);
       const callerId = Number(db.prepare(`INSERT INTO callers
-        (name, phone_masked, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .run(label, phone, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative)).lastInsertRowid);
+        (name, phone_masked, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative, lawyer_contact)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(label, phone, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact).lastInsertRowid);
       db.prepare('INSERT INTO caller_cases (caller_id, case_id, role, scope) VALUES (?, ?, ?, ?)')
         .run(callerId, selected, role, role === 'family_helper' ? 'next_date' : 'full');
       rescheduleCase(db, selected);
@@ -160,15 +177,16 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
 
   router.patch('/callers/:id/consent', (req, res) => {
     const callerId = id(req.params.id);
-    const caller = db.prepare('SELECT consent_spoken, consent_reminders, consent_alternative FROM callers WHERE id = ?').get(callerId) as
-      { consent_spoken: number; consent_reminders: number; consent_alternative: number } | undefined;
+    const caller = db.prepare('SELECT consent_spoken, consent_reminders, consent_alternative, lawyer_contact FROM callers WHERE id = ?').get(callerId) as
+      { consent_spoken: number; consent_reminders: number; consent_alternative: number; lawyer_contact: string | null } | undefined;
     check(caller, 'Caller unavailable.', 404);
     const { consentSpoken = !!caller.consent_spoken, consentReminders = !!caller.consent_reminders,
-      consentAlternative = !!caller.consent_alternative } = req.body ?? {};
+      consentAlternative = !!caller.consent_alternative, lawyerContact } = req.body ?? {};
     check([consentSpoken, consentReminders, consentAlternative].every((value) => typeof value === 'boolean'), 'Enter the consent choices.');
+    const contact = lawyerContact === undefined ? caller.lawyer_contact : optionalContact(lawyerContact);
     db.transaction(() => {
-      db.prepare('UPDATE callers SET consent_spoken = ?, consent_reminders = ?, consent_alternative = ? WHERE id = ?')
-        .run(Number(consentSpoken), Number(consentReminders), Number(consentAlternative), callerId);
+      db.prepare('UPDATE callers SET consent_spoken = ?, consent_reminders = ?, consent_alternative = ?, lawyer_contact = ? WHERE id = ?')
+        .run(Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact, callerId);
       rescheduleCaller(db, callerId);
     })();
     res.json({ ok: true });

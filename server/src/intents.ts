@@ -1,7 +1,8 @@
 export type AnswerIntent = 'next_date' | 'last_order' | 'documents' | 'attendance';
-export type Intent = AnswerIntent | 'repeat' | 'callback' | 'end' | 'advice' | 'unknown';
+export type Intent = AnswerIntent | 'repeat' | 'callback' | 'end' | 'advice' | 'menu' | 'unknown';
 
 const patterns: [Exclude<Intent, 'unknown'>, RegExp][] = [
+  ['menu', /(?:^|\b)(?:menu|options)(?:\b|$)|(?:kya|क्या)\s*(?:kya\s*)?(?:poochh?|puchh?|puch|पूछ)\s*(?:sakt[aei]|सकते|सकता|सकती)|(?:विकल्प|मेन्यू|मेनू)\s*(?:बताओ|बताइए|क्या हैं)?|(?:options|kya bata sakti)/u],
   ['callback', /(?:call\s*back|कॉल\s*बैक|फोन\s*(?:करो|करवा|करना)|(?:volunteer|वॉलंटियर|स्वयंसेवक|इंसान|किसी)\s+(?:से|se)|(?:kisi|insaan|aadmi)\s+se\s+(?:baat|bat)|(?:baat|bat)\s+karni|(?:बात|संपर्क)\s+(?:करना|करनी|कराओ)|बात करनी|(?:madad|sahayata)\s*(?:chahiye|karo|kijiye)?|help\s*(?:chahiye|me|please)?|मदद|सहायता|human help|talk to someone|speak to someone|फोन वापस)/u],
   ['repeat', /(?:^|\s)(?:dobara|dobaara|dubara|doobara|repeat|again|दोबारा|दुबारा)(?:\s|$)|phir\s+se|fir\s+se|फिर से|एक बार (?:और|फिर)|ek baar (?:aur|phir|fir)|once more|फिर बोलो|सुनाई नहीं दिया|sunaai nahi diya/u],
   ['end', /^(?:(?:bas|बस|धन्यवाद|dhanyavaad|dhanyavad|thank you|thanks|goodbye|bye|अलविदा)(?:\s+(?:ab|अब|ji|जी|बहुत|shukriya|शुक्रिया))?$)|(?:call|कॉल|फोन)?\s*(?:band karo|band kar do|बंद करो|बंद कर दो|काट दो|kaat do|hang up|end call|समाप्त करो)|(?:^|\s)(?:shukriya|शुक्रिया)(?:\s|$)/u],

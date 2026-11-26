@@ -34,6 +34,7 @@ interface VoiceEvents {
   result(text: string, confidence?: number): void;
   silence(): void;
   error(reason: VoiceFailure): void;
+  level?(value: number): void;
 }
 
 const recognitionConstructor = () => {
@@ -170,6 +171,7 @@ export function listenSarvam(events: VoiceEvents, sessionId: string): Listening 
       const now = performance.now();
       analyser.getByteTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / samples.length);
+      events.level?.(Math.min(1, rms / 24));
       if (rms > 3.2) lastVoice = now;
       if ((lastVoice && now - lastVoice > 850) || now - started > (lastVoice ? 14000 : 8000)) {
         silent = !lastVoice;
