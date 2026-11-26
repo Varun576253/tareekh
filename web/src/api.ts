@@ -33,9 +33,12 @@ export interface CallReply {
   gloss: string;
   intent?: string;
   answered?: boolean;
+  pace?: number;
+  caseLabel?: string;
+  court?: string;
   source?: Source;
   cases?: { number: number; label: string }[];
-  event?: 'reminder' | 'callback';
+  event?: 'reminder' | 'callback' | 'missed_call';
 }
 
 export interface Status {

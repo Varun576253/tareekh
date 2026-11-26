@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { buildAnswer, getVerifiedNextDate } from './answers.js';
+import { buildAnswer, buildCourtInfoAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
 import { nowIso, verifyPin } from './db.js';
 import type { Db, Role } from './db.js';
@@ -9,7 +9,7 @@ import { parseCaseChoice, parsePin } from './numbers.js';
 
 type Stage = 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 type Kind = 'speech' | 'text' | 'key' | 'silence' | 'end';
-type Link = { caseId: number; label: string; role: Role; scope: 'full' | 'next_date' };
+type Link = { caseId: number; label: string; court: string; role: Role; scope: 'full' | 'next_date' };
 type Reminder = { id: number; callerId: number; caseId: number };
 type Prompt = { text: string; gloss: string };
 type Confirmation = { type: 'case'; choice: number } | { type: 'intent'; intent: Intent };
@@ -28,7 +28,7 @@ interface Session {
   callerPinHash?: string;
   link?: Link;
   reminder?: Reminder;
-  lastIntent?: AnswerIntent;
+  lastIntent?: AnswerIntent | 'summary' | 'court_info';
   lastText?: string;
   lastFailure?: string;
   callbackRequested?: boolean;
@@ -39,15 +39,22 @@ interface Turn extends Prompt {
   stage: Stage;
   intent?: Intent;
   answered?: boolean;
+  pace?: number;
+  caseLabel?: string;
+  court?: string;
   source?: ReturnType<typeof buildAnswer>['source'];
   cases?: { number: number; label: string }[];
-  event?: 'reminder' | 'callback';
+  event?: 'reminder' | 'callback' | 'missed_call';
 }
 
 const prompts = {
   welcome: {
     text: 'नमस्ते। मैं तारीख़ हूँ। तारीख़ कभी पैसे, बैंक की जानकारी या ओटीपी नहीं माँगता। अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
     gloss: 'Namaste. Main Tareekh hoon. Tareekh kabhi paise, bank ki jaankari ya OTP nahin maangta. Apna chaar ank ka PIN boliye ya keypad par dabaiye.',
+  },
+  missedCall: {
+    text: 'नमस्ते। आपने तारीख़ पर मिस्ड कॉल दिया था। जानकारी सुनने के लिए अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
+    gloss: 'Namaste. Aapne Tareekh par missed call diya tha. Jaankari sunne ke liye apna chaar ank ka PIN boliye ya keypad par dabaiye.',
   },
   reminder: {
     text: 'नमस्ते। यह तारीख़ की याद दिलाने वाली कॉल है। जानकारी सुनने के लिए अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
@@ -104,7 +111,7 @@ const prompts = {
 };
 
 const questions: Record<string, Intent> = {
-  '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance',
+  '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
   '9': 'repeat', '0': 'callback', '#': 'end',
 };
 const confirmationLabels: Partial<Record<Intent, Prompt>> = {
@@ -112,6 +119,8 @@ const confirmationLabels: Partial<Record<Intent, Prompt>> = {
   last_order: { text: 'पिछला आदेश', gloss: 'Pichhla aadesh' },
   documents: { text: 'ज़रूरी काग़ज़', gloss: 'Zaroori kaagaz' },
   attendance: { text: 'ख़ुद हाज़िर होने की बात', gloss: 'Khud haazir hone ki baat' },
+  summary: { text: 'पूरी जानकारी', gloss: 'Poori jaankari' },
+  court_info: { text: 'अदालत की जानकारी', gloss: 'Adaalat ki jaankari' },
 };
 
 function isQuestion(intent: Intent): intent is AnswerIntent {
@@ -133,7 +142,8 @@ export function createCallService(db: Db) {
 
   function reply(session: Session, prompt: Prompt, extra: Partial<Turn> = {}): Turn {
     session.lastText = prompt.text;
-    return { sessionId: session.id, stage: session.stage, text: prompt.text, gloss: prompt.gloss, ...extra };
+    const caseContext = session.stage === 'questions' && session.link ? { caseLabel: session.link.label, court: session.link.court } : {};
+    return { sessionId: session.id, stage: session.stage, text: prompt.text, gloss: prompt.gloss, ...caseContext, ...extra };
   }
 
   function hasAccess(reminder: Reminder): boolean {
@@ -155,7 +165,9 @@ export function createCallService(db: Db) {
     }
   }
 
-  function start(line: string, reminder: boolean) {
+  function start(line: string, options: boolean | { reminder?: boolean; missedCall?: boolean } = false) {
+    const reminder = typeof options === 'boolean' ? options : Boolean(options.reminder);
+    const missedCall = typeof options === 'object' && Boolean(options.missedCall) && !reminder;
     const now = Date.now();
     for (const [id, previous] of sessions) {
       if (now - previous.touched > expiry) sessions.delete(id);
@@ -173,13 +185,16 @@ export function createCallService(db: Db) {
       unheard: 0, silences: 0, touched: now, reminder: selected,
     };
     sessions.set(session.id, session);
-    return reply(session, session.stage === 'locked' ? prompts.locked : selected ? prompts.reminder : prompts.welcome,
-      selected ? { event: 'reminder' } : {});
+    return reply(
+      session,
+      session.stage === 'locked' ? prompts.locked : selected ? prompts.reminder : missedCall ? prompts.missedCall : prompts.welcome,
+      selected ? { event: 'reminder' } : missedCall ? { event: 'missed_call' } : {},
+    );
   }
 
   function links(callerId: number) {
     return db.prepare(`
-      SELECT c.id AS caseId, c.case_no AS label, l.role, l.scope
+      SELECT c.id AS caseId, c.case_no AS label, c.court AS court, l.role, l.scope
       FROM caller_cases l JOIN cases c ON c.id = l.case_id
       WHERE l.caller_id = ? ORDER BY c.id
     `).all(callerId) as Link[];
@@ -192,14 +207,18 @@ export function createCallService(db: Db) {
     return !!caller?.consent_spoken && (!session.reminder || (!!caller.consent_reminders && hasAccess(session.reminder)));
   }
 
-  function answer(session: Session, intent: AnswerIntent, repeat = false): Turn {
+  function answer(session: Session, intent: AnswerIntent | 'summary' | 'court_info', repeat = false): Turn {
     const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
     if (!speakAllowed(session) || !link) return reply(session, prompts.restricted);
     if (link.scope === 'next_date' && intent !== 'next_date') {
       return logged(session, repeat ? 'repeat' : intent, reply(session, prompts.limited, { answered: false }));
     }
     session.lastIntent = intent;
-    const result = buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent });
+    const result = intent === 'summary'
+      ? buildSummaryAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope })
+      : intent === 'court_info'
+        ? buildCourtInfoAnswer(db, link.caseId, link.scope)
+        : buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent });
     session.lastFailure = result.reason;
     return logged(session, repeat ? 'repeat' : intent, reply(session, result, {
       answered: result.answered, source: result.source,
@@ -315,6 +334,19 @@ export function createCallService(db: Db) {
   function resolveIntent(session: Session, intent: Intent) {
     if (intent === 'callback') return callback(session);
     if (intent === 'menu') return logged(session, 'menu', reply(session, prompts.menu, { answered: true }));
+    if (intent === 'slower') {
+      const target = session.lastIntent;
+      if (target) {
+        const turn = answer(session, target, true);
+        return { ...turn, intent: 'slower' as const, pace: 0.75 };
+      }
+      return logged(session, 'slower', reply(session, {
+        text: `ठीक है, मैं धीरे बोलती हूँ। ${prompts.menu.text}`,
+        gloss: `Theek hai, main dheere bolti hoon. ${prompts.menu.gloss}`,
+      }, { answered: true, pace: 0.75 }));
+    }
+    if (intent === 'summary') return answer(session, 'summary');
+    if (intent === 'court_info') return answer(session, 'court_info');
     if (intent === 'repeat') {
       return session.lastIntent ? answer(session, session.lastIntent, true)
         : logged(session, 'repeat', reply(session, prompts.menu));

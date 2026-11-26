@@ -108,4 +108,37 @@ describe('call turns', () => {
     const ended = calls.input(line, start.sessionId, 'key', '#');
     expect(renderVoiceXml(ended)).toContain('<Hangup/>');
   });
+
+  it('supports missed-call ringback, full summary, court info, slower pacing, and helper restrictions', () => {
+    const missed = calls.start(line, { missedCall: true });
+    expect(missed).toMatchObject({ stage: 'pin', event: 'missed_call' });
+    expect(missed.text).toContain('मिस्ड कॉल');
+    calls.input(line, missed.sessionId, 'text', '1234');
+    const picked = calls.input(line, missed.sessionId, 'key', '1');
+    expect(picked).toMatchObject({ caseLabel: 'OS 214/2019', court: 'Civil Judge (Sr. Div.), Sitapur' });
+
+    const summary = calls.input(line, missed.sessionId, 'speech', 'पूरी जानकारी बताओ', 0.92);
+    expect(summary).toMatchObject({ intent: 'summary', answered: true });
+    expect(summary.gloss).toContain('4 December 2026');
+    expect(summary.gloss).toContain('khatauni');
+
+    const slowSummary = calls.input(line, missed.sessionId, 'speech', 'धीरे बोलो', 0.92);
+    expect(slowSummary).toMatchObject({ intent: 'slower', answered: true, pace: 0.75 });
+    expect(slowSummary.gloss).toContain('4 December 2026');
+    expect(slowSummary.gloss).toContain('khatauni');
+
+    const court = calls.input(line, missed.sessionId, 'speech', 'कौन सा कोर्ट है?', 0.92);
+    expect(court).toMatchObject({ intent: 'court_info', answered: true });
+    expect(court.text).toContain('Civil Judge (Sr. Div.), Sitapur');
+
+    calls.input(line, missed.sessionId, 'key', '1');
+    const slow = calls.input(line, missed.sessionId, 'speech', 'धीरे बोलो', 0.92);
+    expect(slow).toMatchObject({ intent: 'slower', answered: true, pace: 0.75 });
+    expect(slow.gloss).toContain('4 December 2026');
+
+    const helper = calls.start('helper-line', false);
+    calls.input('helper-line', helper.sessionId, 'text', '1122');
+    expect(calls.input('helper-line', helper.sessionId, 'speech', 'पूरी जानकारी बताओ', 0.95).answered).toBe(false);
+    expect(calls.input('helper-line', helper.sessionId, 'speech', 'कौन सा कोर्ट है?', 0.95).answered).toBe(false);
+  });
 });

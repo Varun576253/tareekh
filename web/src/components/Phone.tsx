@@ -13,10 +13,13 @@ interface PhoneProps {
   micLevel: number;
   supported: boolean;
   muted: boolean;
+  slow: boolean;
   keypad: boolean;
   keypadCount: number;
   onMic(): void;
+  onMissedCall(): void;
   onMute(): void;
+  onToggleSlow(): void;
   onToggleKeypad(): void;
   onKey(key: string): void;
   onEnd(): void;
@@ -60,6 +63,16 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
         <div className="mic-caption">
           <strong>{micLabel}</strong>
           <p>{active && !state.supported ? t.useInput : stageHint}</p>
+        </div>
+        <div className="phone-actions-row">
+          <button
+            className={`speed-pill${state.slow ? ' is-slow' : ''}`} type="button"
+            aria-pressed={state.slow} data-testid="toggle-slow" onClick={state.onToggleSlow}
+          >{state.slow ? t.slowSpeed : t.normalSpeed}</button>
+          {!active && <button
+            className="speed-pill missed-call-btn" type="button" disabled={state.working}
+            data-testid="missed-call" onClick={state.onMissedCall}
+          ><Icon name="phone" size={13} />{t.missedCall}</button>}
         </div>
       </div>
 

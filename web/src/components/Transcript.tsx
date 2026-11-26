@@ -46,7 +46,11 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
     <section className="card transcript" data-testid="call-transcript" aria-labelledby="transcript-title">
       <header className="card-title">
         <span className="heading-icon"><Icon name="messages" size={21} /></span>
-        <div><h2 id="transcript-title">{t.transcript}</h2><p>{t.transcriptSub}</p></div>
+        <div>
+          <h2 id="transcript-title">{t.transcript}</h2>
+          <p>{t.transcriptSub}</p>
+        </div>
+        {call?.caseLabel && active && <span className="active-case-pill" data-testid="active-case-pill">{call.caseLabel}{call.court ? ` · ${call.court}` : ''}</span>}
         {repeat && active && <button className="icon-button repeat-answer" type="button" onClick={onRepeat} aria-label={t.repeat} title={t.repeat} disabled={pending} data-testid="repeat-answer"><Icon name="refresh" size={19}/></button>}
       </header>
       <div className="conversation" ref={scroll} role="log" aria-live="polite" aria-relevant="additions">

@@ -13,6 +13,10 @@ function storedMute() {
   return window.sessionStorage.getItem('tareekh-muted') === '1';
 }
 
+function storedSlow() {
+  return window.sessionStorage.getItem('tareekh-slow') === '1';
+}
+
 export function CallSimulator({ language, status }: { language: Language; status: Status | null }) {
   const t = copy[language];
   const [call, setCall] = useState<CallReply | null>(null);
@@ -25,6 +29,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [micLevel, setMicLevel] = useState(0);
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(storedMute);
+  const [slow, setSlow] = useState(storedSlow);
   const [interim, setInterim] = useState('');
   const [notice, setNotice] = useState('');
   const [micError, setMicError] = useState(false);
@@ -128,24 +133,30 @@ export function CallSimulator({ language, status }: { language: Language; status
     }
   }
 
-  function play(reply: CallReply) {
+  function play(reply: CallReply, useSlow = slow) {
     clearPlayback();
     if (muted || !reply.text) {
       listen(reply);
       return;
     }
+    const pace = reply.pace ?? (useSlow ? 0.75 : 0.95);
     setSpeaking(true);
     playback.current = speak(reply.text, () => {
       playback.current = null;
       setSpeaking(false);
       listen(reply);
-    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined);
+    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined, pace);
   }
 
   function showReply(reply: CallReply, userTurn?: Turn) {
     current.current = reply;
     setCall(reply);
     setKeypadPin('');
+    const nextSlow = reply.pace !== undefined ? reply.pace < 0.85 : slow;
+    if (reply.pace !== undefined && nextSlow !== slow) {
+      setSlow(nextSlow);
+      window.sessionStorage.setItem('tareekh-slow', nextSlow ? '1' : '0');
+    }
     const service = { role: 'service' as const, text: reply.text, gloss: reply.gloss };
     if (reply.stage === 'ended') {
       voiceRequested.current = false;
@@ -154,13 +165,13 @@ export function CallSimulator({ language, status }: { language: Language; status
       setInterim('');
       setTurns([service]);
     } else {
-      if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance'].includes(reply.intent ?? ''))) setCanRepeat(true);
+      if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(reply.intent ?? ''))) setCanRepeat(true);
       setTurns((previous) => [...previous, ...(userTurn ? [userTurn] : []), service]);
     }
-    play(reply);
+    play(reply, nextSlow);
   }
 
-  async function start(reminder = false) {
+  async function start(reminder = false, missedCall = false) {
     if (awaitingServer.current) return;
     awaitingServer.current = true;
     clearCapture();
@@ -174,7 +185,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     silenceCount.current = 0;
     voiceRequested.current = voiceSupported(false);
     try {
-      const reply = await api<CallReply>('/call/start', { method: 'POST', body: JSON.stringify({ reminder }) });
+      const reply = await api<CallReply>('/call/start', { method: 'POST', body: JSON.stringify({ reminder, missedCall }) });
       setIncoming(false);
       awaitingServer.current = false;
       setPending(false);
@@ -259,6 +270,12 @@ export function CallSimulator({ language, status }: { language: Language; status
     }
   }
 
+  function toggleSlow() {
+    const next = !slow;
+    setSlow(next);
+    window.sessionStorage.setItem('tareekh-slow', next ? '1' : '0');
+  }
+
   function typeEntry(value: string) {
     if (capture.current || playback.current) {
       voiceRequested.current = false;
@@ -301,7 +318,8 @@ export function CallSimulator({ language, status }: { language: Language; status
 
       <div className="simulator-grid">
         <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}
-          listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} onMic={pressMic} onMute={toggleMute}
+          listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} slow={slow}
+          onMic={pressMic} onMissedCall={() => void start(false, true)} onMute={toggleMute} onToggleSlow={toggleSlow}
           onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')} />
         <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}

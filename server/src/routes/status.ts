@@ -47,6 +47,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   router.post('/voice/tts', async (req, res) => {
     if (sarvamStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });
     const text: unknown = req.body?.text;
+    const pace: unknown = req.body?.pace;
     const line = callerLine(req);
     if (typeof text !== 'string' || !text.length || text.length > 2500
       || !calls.allowProvider(req.get('X-Tareekh-Call') ?? '', line, text)) {
@@ -54,7 +55,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
     }
     if (!allowRequest(line)) return res.status(429).json({ error: 'Please use the browser voice.' });
     try {
-      res.type('audio/wav').send(await synthesize(text));
+      res.type('audio/wav').send(await synthesize(text, typeof pace === 'number' ? pace : 0.9));
     } catch {
       res.status(502).json({ error: 'Speech provider unavailable. Use the browser voice.' });
     }

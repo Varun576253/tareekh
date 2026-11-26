@@ -284,3 +284,32 @@ export function buildAnswer(db: Db, options: {
     source,
   };
 }
+
+export function buildSummaryAnswer(db: Db, options: {
+  caseId: number; role: Role; now?: string; scope?: 'full' | 'next_date';
+}): Answer {
+  const { caseId, role, now = nowIso(db), scope = 'full' } = options;
+  if (scope === 'next_date') return unavailable('restricted');
+  const next = buildAnswer(db, { caseId, role, intent: 'next_date', now, scope });
+  if (!next.answered) return next;
+  const order = buildAnswer(db, { caseId, role, intent: 'last_order', now, scope });
+  if (!order.answered) return order;
+  return {
+    text: `${next.text} ${order.text}`,
+    gloss: `${next.gloss} ${order.gloss}`,
+    answered: true,
+    source: order.source ?? next.source,
+  };
+}
+
+export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'next_date' = 'full'): Answer {
+  if (scope === 'next_date') return unavailable('restricted');
+  const row = db.prepare('SELECT case_no, court, plaintiff, defendant FROM cases WHERE id = ?')
+    .get(caseId) as { case_no: string; court: string; plaintiff: string; defendant: string } | undefined;
+  if (!row) return unavailable('missing');
+  return {
+    answered: true,
+    text: `आपका मामला ${row.case_no} है। यह ${row.court} में चल रहा है।`,
+    gloss: `Aapka maamla ${row.case_no} hai. Yeh ${row.court} mein chal raha hai.`,
+  };
+}

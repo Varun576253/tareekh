@@ -15,7 +15,13 @@ export function callRoutes(calls: CallService) {
     if (req.body?.reminder !== undefined && typeof req.body.reminder !== 'boolean') {
       return res.status(400).json({ error: 'Choose a regular or reminder call.' });
     }
-    res.json(calls.start(callerLine(req), req.body?.reminder === true));
+    if (req.body?.missedCall !== undefined && typeof req.body.missedCall !== 'boolean') {
+      return res.status(400).json({ error: 'Invalid missed-call flag.' });
+    }
+    res.json(calls.start(callerLine(req), {
+      reminder: req.body?.reminder === true,
+      missedCall: req.body?.missedCall === true,
+    }));
   });
   router.post('/input', (req, res) => {
     const { sessionId, kind, value = '', confidence } = req.body ?? {};
