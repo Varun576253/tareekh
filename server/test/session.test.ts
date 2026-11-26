@@ -22,7 +22,7 @@ describe('call turns', () => {
     expect(welcome.cases).toBeUndefined();
     const pin = calls.input(line, welcome.sessionId, 'speech', 'एक दो तीन चार', 0.96);
     expect(pin.cases?.map(({ label }) => label)).toEqual(['OS 214/2019', 'OS 508/2022']);
-    const choice = calls.input(line, welcome.sessionId, 'speech', 'पहला', 0.9);
+    const choice = calls.input(line, welcome.sessionId, 'speech', 'पहला मामला', 0.9);
     expect(choice.stage).toBe('questions');
     expect(choice.text).toContain('OS 214/2019');
     expect(() => calls.input('other line', welcome.sessionId, 'key', '1')).toThrow('expired');

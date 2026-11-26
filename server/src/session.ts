@@ -348,7 +348,8 @@ export function createCallService(db: Db) {
       if (intent === 'callback') return callback(session);
       if (!speakAllowed(session)) return reply(session, prompts.restricted);
       const choice = confirmation?.type === 'case' && agreed ? confirmation.choice : parseCaseChoice(value);
-      const link = choice === null ? undefined : links(session.callerId!)[choice - 1];
+      const authorized = links(session.callerId!).filter((item) => !session.reminder || session.reminder.caseId === item.caseId);
+      const link = choice === null ? undefined : authorized[choice - 1];
       if (!link) return askAgain(session);
       if (uncertain) {
         if (session.unheard++ >= 1) return reply(session, prompts.keys);

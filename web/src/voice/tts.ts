@@ -1,3 +1,7 @@
+if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+  window.speechSynthesis.getVoices();
+}
+
 const hindiVoice = () => {
   const voices = window.speechSynthesis.getVoices();
   return voices.find((voice) => voice.lang.toLowerCase() === 'hi-in' && voice.localService)
@@ -11,7 +15,7 @@ export function speak(text: string, done: () => void, sarvamSession?: string) {
   let audio: HTMLAudioElement | undefined;
   let objectUrl: string | undefined;
   let utterance: SpeechSynthesisUtterance | undefined;
-  const timer = window.setTimeout(finish, 40000);
+  const timer = window.setTimeout(finish, Math.min(40000, Math.max(9000, text.length * 160)));
 
   function releaseAudio() {
     audio?.pause();
@@ -38,6 +42,7 @@ export function speak(text: string, done: () => void, sarvamSession?: string) {
     utterance.voice = hindiVoice() ?? null;
     utterance.onend = finish;
     utterance.onerror = finish;
+    window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
   }
 

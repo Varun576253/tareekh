@@ -47,14 +47,29 @@ export function parsePin(text: string): string | null {
   while (leadIn.has(all[start])) start++;
   while (end > start && (all[end - 1] === 'है' || all[end - 1] === 'hai')) end--;
   const tokens = all.slice(start, end);
-  const result = tokens.map((token) => (/^\d+$/u.test(token) ? token : digits.get(token) ?? pairs.get(token)));
-  if (result.some((token) => token === undefined)) return null;
+  const result: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token === 'double' || token === 'डबल') {
+      const next = tokens[++i];
+      const digit = next && (/^\d$/u.test(next) ? next : digits.get(next));
+      if (!digit) return null;
+      result.push(digit, digit);
+      continue;
+    }
+    const mapped = /^\d+$/u.test(token) ? token : digits.get(token) ?? pairs.get(token);
+    if (mapped === undefined) return null;
+    result.push(mapped);
+  }
   const compact = result.join('');
   return /^\d{4}$/u.test(compact) ? compact : null;
 }
 
 export function parseCaseChoice(text: string): number | null {
-  const ignored = new Set(['case', 'केस', 'मुकदमा', 'number', 'नंबर', 'option', 'विकल्प', 'wala', 'waala', 'वाला', 'वाली', 'choose']);
+  const ignored = new Set([
+    'case', 'केस', 'मुकदमा', 'maamla', 'mamla', 'मामला', 'number', 'नंबर',
+    'option', 'विकल्प', 'wala', 'waala', 'वाला', 'वाली', 'choose', 'दबाइए', 'dabaiye', 'dabaaiye',
+  ]);
   const tokens = words(text).filter((word) => !ignored.has(word));
   if (tokens.length !== 1) return null;
   const word = tokens[0];

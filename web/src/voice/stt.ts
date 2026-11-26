@@ -54,6 +54,8 @@ export function listenBrowser(events: VoiceEvents): Listening {
   recognition.continuous = false;
   let done = false;
   let userStopped = false;
+  let latestInterim = '';
+  let latestConfidence: number | undefined;
   let timer: number;
 
   function settle(callback: () => void) {
@@ -73,16 +75,21 @@ export function listenBrowser(events: VoiceEvents): Listening {
 
   recognition.onspeechstart = timeout;
   recognition.onresult = (event) => {
-    const result = event.results[event.resultIndex];
-    const speech = result[0];
-    if (result.isFinal && speech.transcript.trim()) {
+    const parts: string[] = [];
+    for (let i = 0; i < event.results.length; i++) parts.push(event.results[i][0].transcript);
+    const full = parts.join(' ').trim();
+    const current = event.results[event.resultIndex];
+    const speech = current[0];
+    if (current.isFinal && full) {
       settle(() => {
         recognition.abort();
-        events.result(speech.transcript.trim(), speech.confidence);
+        events.result(full, speech.confidence);
       });
     } else if (!done) {
+      latestInterim = full;
+      latestConfidence = speech.confidence;
       timeout();
-      events.interim(speech.transcript);
+      events.interim(full);
     }
   };
   recognition.onerror = ({ error }) => {
@@ -90,7 +97,11 @@ export function listenBrowser(events: VoiceEvents): Listening {
     else if (error !== 'aborted') settle(() => events.error(error === 'not-allowed' || error === 'service-not-allowed'
       ? 'permission' : error === 'audio-capture' ? 'device' : 'service'));
   };
-  recognition.onend = () => settle(userStopped ? () => events.interim('') : events.silence);
+  recognition.onend = () => settle(() => {
+    if (userStopped && latestInterim) events.result(latestInterim, latestConfidence);
+    else if (userStopped) events.interim('');
+    else events.silence();
+  });
   recognition.start();
   timeout();
 
@@ -133,6 +144,7 @@ export function listenSarvam(events: VoiceEvents, sessionId: string): Listening 
       cleanUp();
       if (aborted) return;
       if (silent || !chunks.length) { events.silence(); return; }
+      events.interim('…');
       try {
         const response = await fetch('/api/voice/stt', {
           method: 'POST', headers: { 'X-Tareekh-Call': sessionId },

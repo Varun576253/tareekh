@@ -35,6 +35,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const voiceRequested = useRef(false);
   const awaitingServer = useRef(false);
   const silenceCount = useRef(0);
+  const scenariosRef = useRef<HTMLDetailsElement>(null);
   const sarvam = status?.sarvam.status === 'configured';
   const isActive = Boolean(call && call.stage !== 'ended');
   const micReady = voiceSupported(Boolean(sarvam && call?.stage === 'questions'));
@@ -50,10 +51,23 @@ export function CallSimulator({ language, status }: { language: Language; status
     return () => { active = false; window.clearInterval(timer); };
   }, [isActive]);
 
-  useEffect(() => () => {
-    voiceRequested.current = false;
-    capture.current?.abort();
-    playback.current?.();
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      const box = scenariosRef.current;
+      if (box?.open && event.target instanceof Node && !box.contains(event.target)) box.open = false;
+    };
+    const closeEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && scenariosRef.current?.open) scenariosRef.current.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('keydown', closeEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('keydown', closeEscape);
+      voiceRequested.current = false;
+      capture.current?.abort();
+      playback.current?.();
+    };
   }, []);
 
   function clearCapture() {
@@ -131,6 +145,8 @@ export function CallSimulator({ language, status }: { language: Language; status
     if (reply.stage === 'ended') {
       voiceRequested.current = false;
       setCanRepeat(false);
+      setNotice('');
+      setInterim('');
       setTurns([service]);
     } else {
       if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance'].includes(reply.intent ?? ''))) setCanRepeat(true);
@@ -257,12 +273,16 @@ export function CallSimulator({ language, status }: { language: Language; status
         </div>
         <div className="demo-controls">
           <div className="demo-pin"><Icon name="lock" size={15} /><span>{t.demoPin}</span><code>1234</code></div>
-          <details className="demo-scenarios">
+          <details className="demo-scenarios" ref={scenariosRef}>
             <summary>{t.scenarios}<Icon name="chevron" size={14} /></summary>
             <dl>
               <div><dt>{t.stale}</dt><dd><code>6789</code></dd></div>
               <div><dt>{t.conflict}</dt><dd><code>4567</code></dd></div>
               <div><dt>{t.corrected}</dt><dd><code>5678</code></dd></div>
+              <div><dt>{t.personalAttendance}</dt><dd><code>8901</code></dd></div>
+              <div><dt>{t.defendantRole}</dt><dd><code>9012</code></dd></div>
+              <div><dt>{t.helperScope}</dt><dd><code>1122</code></dd></div>
+              <div><dt>{t.missingOrder}</dt><dd><code>3456</code></dd></div>
             </dl>
           </details>
         </div>

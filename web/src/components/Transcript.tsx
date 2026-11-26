@@ -62,8 +62,15 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
         {pending && <p className="working-state"><span />{t.working}</p>}
       </div>
       {active && <>
+        {stage === 'pin' && <p className="voice-hint"><Icon name="mic" size={14} />{t.pinExample}</p>}
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
+        </div>}
+        {stage === 'questions' && <div className="prompt-chips" role="group" aria-label={t.sayOrTap}>
+          <span className="prompt-chips-label">{t.sayOrTap}:</span>
+          {t.quickPrompts.map((prompt) => (
+            <button key={prompt} className="prompt-chip" type="button" disabled={pending} onClick={() => onSubmit(prompt)}>{prompt}</button>
+          ))}
         </div>}
         <form className="question-form" onSubmit={submit}>
           {privateEntry && <Icon name="lock" size={17} />}

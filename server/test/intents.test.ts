@@ -9,14 +9,16 @@ const utterances: Record<Intent, string[]> = {
     'aagli tarikh kb hai', 'when is my court hearing?', 'अगली date क्या है?',
     'अगली पेशी बताइए', 'अगली सुनवाई', 'तारीख़ कब है', 'court ki date',
     'jaana kab hai', 'tareekh', 'suniwai kab hai', 'next तारीख', 'Court कब जाना है?',
+    'तारीख बताओ', 'तारीख़ क्या है', 'tareekh batao', 'date kya hai', 'hearing date',
   ],
   last_order: [
     'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',
-    'पिछली बार क्या हुआ', 'पिछली सुनवाई', 'पिछले आदेश में क्या है?', 'last order', 'previous hearing',
-    'pichli bar kya huwa', 'pichale order ka batao', 'order me kya likha tha', 'ऑर्डर में क्या लिखा?',
+    'पिछली बार क्या हुआ', 'पिछली सुनवाई', 'पिछले आदेश में क्या है?', 'पिछला आदेश', 'पिछला ऑर्डर',
+    'last order', 'previous hearing', 'pichli bar kya huwa', 'pichale order ka batao',
+    'order me kya likha tha', 'ऑर्डर में क्या लिखा?', 'pichhla aadesh',
   ],
   documents: [
-    'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या जमा करना है',
+    'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या ले कर आना है?', 'क्या जमा करना है',
     'kaunsa kagaj', 'kaun sa dastaavez', 'which documents should I bring?', 'what should I file?', 'paper?',
     'certified copy', 'khatauni chahiye?', 'dastavez', 'pichli baar kya laana bola tha', 'explicit directions',
   ],
@@ -24,11 +26,13 @@ const utterances: Record<Intent, string[]> = {
     'mujhe khud jaana hai?', 'क्या मुझे स्वयं उपस्थित होना है?', 'do I need to attend?',
     'hazir hona hai?', 'jana jaruri hai?', 'मुझे जाना पड़ेगा?', 'kya mujhe haazir hona hai?',
     'personal attendance', 'personally go', 'in person', 'must I appear?', 'हाज़िरी का क्या?',
+    'mujhe aana padega', 'मुझे खुद आना है',
   ],
-  repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh'],
+  repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh', 'एक बार फिर', 'सुनाई नहीं दिया'],
   callback: [
     'kisi se baat karni hai', 'call back please', 'स्वयंसेवक से बात करनी है', 'कॉल बैक',
     'मुझे इंसान से बात करना है', 'talk to someone', 'human help', 'sahayata chahiye', 'फोन वापस करो',
+    'madad chahiye', 'मदद चाहिए', 'help please',
   ],
   end: ['bas', 'dhanyavaad', 'band karo', 'धन्यवाद', 'bye', 'फोन काट दो', 'ab call band kar do', 'hang up', 'शुक्रिया'],
   advice: [
@@ -49,12 +53,13 @@ describe('PIN and case-choice recognition', () => {
     ['1234', '1234'], ['1 2 3 4', '1234'], ['एक दो तीन चार', '1234'], ['ek do teen chaar', '1234'],
     ['baarah chautees', '1234'], ['बारह चौंतीस', '1234'], ['१२ ३४', '1234'],
     ['मेरा पिन है १ 2 ३ four', '1234'], ['PIN twelve 34', '1234'], ['my pin is zero nine naU 8', '0998'],
+    ['double ek double do', '1122'], ['डबल दो डबल तीन', '2233'], ['double 5 six 7', '5567'],
     ['1234 है', '1234'], ['१२३४५', null], ['123', null], ['one two three four five', null],
-    ['muJhe 1234 bolo', null], ['#', null], ['खुद चार', null],
+    ['muJhe 1234 bolo', null], ['#', null], ['खुद चार', null], ['double', null],
   ])('parses PIN %s', (input, expected) => expect(parsePin(input)).toBe(expected));
 
   it.each([
-    ['pehla', 1], ['पहला वाला', 1], ['doosra case', 2], ['case number one', 1],
+    ['pehla', 1], ['पहला वाला', 1], ['पहला मामला', 1], ['1 दबाइए', 1], ['doosra case', 2], ['case number one', 1],
     ['२', 2], ['तीसरा', 3], ['0', null], ['1 2', null], ['order 1', null], ['neither', null],
   ])('parses case choice %s', (input, expected) => expect(parseCaseChoice(input)).toBe(expected));
 });
