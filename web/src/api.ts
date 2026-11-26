@@ -24,6 +24,7 @@ export interface Source {
   reviewer: string;
   verifiedAt: string;
   expiresAt: string;
+  supportingText?: string;
 }
 
 export interface CallReply {

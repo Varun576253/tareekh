@@ -7,6 +7,7 @@ export interface Turn {
   role: 'user' | 'service';
   text: string;
   gloss?: string;
+  meta?: string;
 }
 
 interface TranscriptProps {
@@ -54,10 +55,17 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
         {repeat && active && <button className="icon-button repeat-answer" type="button" onClick={onRepeat} aria-label={t.repeat} title={t.repeat} disabled={pending} data-testid="repeat-answer"><Icon name="refresh" size={19}/></button>}
       </header>
       <div className="conversation" ref={scroll} role="log" aria-live="polite" aria-relevant="additions">
-        {!turns.length && !pending && <div className="empty-transcript"><span className="empty-wave"><Icon name="waveform" size={26} /></span><p>{t.placeholder}</p></div>}
+        {!turns.length && !pending && <div className="empty-transcript">
+          <span className="empty-wave"><Icon name="waveform" size={26} /></span>
+          <p>{t.placeholder}</p>
+          <ul className="empty-steps"><li>{t.step1}</li><li>{t.step2}</li><li>{t.step3}</li></ul>
+        </div>}
         {turns.map((turn, index) => (
           <div className={`turn ${turn.role}`} key={index}>
-            <div className="turn-name">{turn.role === 'service' ? <><Icon name="waveform" size={14} />{t.tareekh}</> : t.you}</div>
+            <div className="turn-name">
+              {turn.role === 'service' ? <><Icon name="waveform" size={14} />{t.tareekh}</> : t.you}
+              {turn.meta && <span className="turn-meta">{turn.meta}</span>}
+            </div>
             <p lang={turn.role === 'service' ? 'hi' : undefined}>{turn.text}</p>
             {turn.gloss && turn.gloss !== turn.text && <p className="gloss" lang="hi-Latn">{turn.gloss}</p>}
           </div>

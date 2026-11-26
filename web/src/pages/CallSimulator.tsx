@@ -210,10 +210,13 @@ export function CallSimulator({ language, status }: { language: Language; status
     if (kind === 'text' || kind === 'key' || kind === 'end') voiceRequested.current = false;
     setNotice('');
     setPending(true);
-    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '9': 'repeat', '0': 'callback' };
+    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '9': 'repeat', '0': 'callback' };
     const text = previous.stage === 'pin' ? t.privateEntered : kind === 'key' && previous.stage === 'questions' && value && keypadIntent[value]
       ? intentLabel(keypadIntent[value], language) : value;
-    const userTurn = text && kind !== 'silence' && kind !== 'end' ? { role: 'user' as const, text } : undefined;
+    const meta = kind === 'speech'
+      ? `${t.voiceInput}${confidence !== undefined ? ` · ${Math.round(confidence * 100)}%` : ''}`
+      : kind === 'key' ? t.keypadInput : kind === 'text' ? t.textInput : undefined;
+    const userTurn = text && kind !== 'silence' && kind !== 'end' ? { role: 'user' as const, text, meta } : undefined;
     try {
       const reply = await api<CallReply>('/call/input', {
         method: 'POST', body: JSON.stringify({ sessionId: previous.sessionId, value, kind, confidence }),
@@ -324,7 +327,7 @@ export function CallSimulator({ language, status }: { language: Language; status
         <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}
             repeat={canRepeat} onEntry={typeEntry} onSubmit={(value) => void send('text', value)} onPick={(number) => void send('key', String(number))} onRepeat={() => void send('key', '9')} />
-          <SourcePanel labels={t} language={language} source={call?.source} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance'].includes(call.intent ?? ''))} />
+          <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(call.intent ?? ''))} />
         </div>
       </div>
       <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />
