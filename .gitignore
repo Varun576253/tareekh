@@ -1,0 +1,15 @@
+.build/
+.claude/
+CLAUDE.md
+AGENTS.md
+node_modules/
+dist/
+data/
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+coverage/
+/Tareekh-Round-2.zip

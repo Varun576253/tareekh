@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tareekh | Build for Bharat</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #212745;
+      --night: #212745;
+      --night-light: #303952;
+      --green: #267455;
+      --muted: #535b69;
+      --paper: #f5f3eb;
+      --white: #fcfbf7;
+      --line: #d8dbd0;
+      --mint: #e5efe2;
+      --saffron: #ffd285;
+      --serif: Georgia, Cambria, serif;
+      --sans: "Segoe UI", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #ced4ce; color: var(--ink); font-family: var(--sans); }
+    p, h1, h2, h3, blockquote, figure { margin: 0; }
+    a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    main { display: grid; justify-content: center; gap: 20px; padding: 20px; }
+    .slide {
+      width: 1280px;
+      height: 720px;
+      position: relative;
+      overflow: hidden;
+      padding: 49px 65px 63px;
+      background: var(--paper);
+    }
+    .slide.dark { color: var(--paper); background: var(--night); }
+    .slide.white { background: var(--white); }
+    .kicker { display: block; color: var(--green); font-size: 15px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; }
+    .dark .kicker { color: var(--saffron); }
+    h1, h2 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; }
+    h1 { font-size: 116px; line-height: .95; }
+    h2 { margin-top: 13px; font-size: 59px; line-height: 1.04; }
+    h3 { font-size: 23px; letter-spacing: -.025em; line-height: 1.15; }
+    p, li { font-size: 20px; line-height: 1.42; }
+    .lead { font-size: 24px; line-height: 1.4; color: var(--muted); }
+    .small { font-size: 16px; }
+    .caps { font-size: 14px; font-weight: 750; text-transform: uppercase; letter-spacing: .11em; color: var(--green); }
+    .dark .caps { color: var(--saffron); }
+    .foot {
+      position: absolute; left: 65px; right: 65px; bottom: 27px;
+      display: flex; justify-content: space-between; align-items: center;
+      padding-top: 12px; border-top: 1px solid var(--line);
+      font-size: 13px; font-weight: 650; color: var(--muted);
+      letter-spacing: .06em;
+    }
+    .dark .foot { border-color: #616a83; color: #e1e5ec; }
+    .grid { display: grid; gap: 18px; }
+    .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .card { padding: 24px; border: 1px solid var(--line); background: var(--white); border-radius: 15px; }
+    .card.mint { background: var(--mint); }
+    .card p { margin-top: 10px; }
+    .card .caps { margin: 0 0 10px; }
+    .source { color: var(--muted); font-size: 14px; line-height: 1.4; }
+    .quiet { color: var(--muted); }
+    .label { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 7px 12px; font-size: 14px; font-weight: 700; }
+    .note { background: var(--mint); border-left: 4px solid var(--green); padding: 13px 18px; font-size: 17px; line-height: 1.4; }
+    .billboard { display: grid; grid-template-columns: 1.22fr 1fr; gap: 36px; align-items: center; min-height: 570px; }
+    .billboard h1 { margin: 26px 0 18px; }
+    .cover-subtitle { max-width: 580px; font-family: var(--serif); font-size: 44px; line-height: 1.12; letter-spacing: -.035em; }
+    .cover-desc { max-width: 545px; color: #e2e5ee; margin-top: 24px; font-size: 21px; }
+    .cover-tags { display: flex; gap: 10px; margin-top: 38px; }
+    .cover-tags .label { border-color: #626c86; background: var(--night-light); color: var(--paper); }
+    .call-sample { border-radius: 22px; color: var(--ink); background: var(--saffron); padding: 27px; box-shadow: 12px 14px 0 #151a34; }
+    .call-sample .caps { color: var(--green); }
+    .conversation { display: grid; gap: 15px; margin-top: 21px; }
+    .sent, .received { border-radius: 15px; padding: 15px 17px; max-width: 91%; }
+    .sent { justify-self: end; background: var(--night); color: var(--paper); }
+    .received { justify-self: start; background: var(--white); border: 1px solid var(--line); }
+    .received strong { display: block; font-family: var(--serif); font-size: 31px; letter-spacing: -.045em; font-weight: 400; }
+    .call-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; color: var(--muted); font-size: 14px; font-weight: 700; }
+    .stat { background: var(--mint); padding: 24px 26px; border-radius: 15px; }
+    .stat strong, .number { display: block; font: 400 64px/.95 var(--serif); letter-spacing: -.066em; color: var(--ink); }
+    .stat p { margin-top: 13px; font-size: 19px; }
+    .persona { display: grid; grid-template-columns: .9fr 1.2fr; gap: 36px; margin-top: 34px; }
+    .persona-card { padding: 28px; border-radius: 18px; background: var(--night); color: var(--paper); }
+    .persona-card .caps { color: var(--saffron); }
+    .persona-card h3 { margin: 14px 0 16px; font-family: var(--serif); font-size: 53px; font-weight: 400; letter-spacing: -.055em; }
+    .persona-card p { color: #e2e5ee; }
+    .quote-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 16px; align-items: start; padding: 14px 0 17px; border-bottom: 1px solid var(--line); }
+    .quote-row:first-child { padding-top: 0; }
+    .quote-row strong { font: 400 25px/1 var(--serif); color: var(--green); }
+    .quote-row h3 { font-size: 25px; }
+    .quote-row p { font-size: 17px; color: var(--muted); margin-top: 6px; }
+    .flow { margin-top: 36px; }
+    .flow .card { padding: 18px; min-height: 175px; }
+    .flow .card p { font-size: 18px; }
+    .flow-num { display: inline-flex; align-items: center; justify-content: center; width: 33px; height: 33px; border-radius: 50%; background: var(--mint); color: var(--ink); font-weight: 750; font-size: 15px; margin-bottom: 13px; }
+    .keyline { margin-top: 20px; padding: 15px 20px; border-radius: 10px; background: var(--mint); font-size: 17px; }
+    .story-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: 27px; margin-top: 27px; align-items: center; }
+    .capture { min-width: 0; }
+    .capture-frame { width: 100%; height: 410px; overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #e8eee5; display: flex; align-items: center; justify-content: center; }
+    .capture-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    figcaption { margin-top: 9px; font-size: 14px; color: var(--muted); }
+    .story-copy { display: grid; gap: 16px; }
+    .story-copy .card { padding: 17px 20px; }
+    .story-copy .card p { margin-top: 6px; font-size: 17px; }
+    .proof-steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 31px; }
+    .proof-steps > div { background: var(--night-light); border: 1px solid #626c86; border-radius: 15px; padding: 20px; }
+    .proof-steps h3 { font-size: 22px; margin-top: 9px; }
+    .proof-steps p { color: #e2e5ee; margin-top: 9px; font-size: 18px; }
+    .trust-details { display: grid; grid-template-columns: 1fr 1fr; gap: 21px; margin-top: 23px; }
+    .trust-details p { font-size: 18px; margin-top: 5px; color: #e2e5ee; }
+    .reach { margin-top: 31px; }
+    .reach .card { padding: 21px; }
+    .reach .number { font-size: 51px; margin: 12px 0 12px; }
+    .reach .card p { font-size: 18px; }
+    .evidence { margin-top: 19px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+    th { font-size: 15px; letter-spacing: .075em; text-transform: uppercase; color: var(--green); }
+    th, td { padding: 10px 13px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    td { font-size: 18px; line-height: 1.27; }
+    .dependencies { margin-top: 28px; }
+    .dependencies td:first-child { font-weight: 700; width: 23%; }
+    .dependencies td:nth-child(2) { width: 35%; }
+    .timeline { margin-top: 27px; }
+    .timeline .card { padding: 19px 16px; }
+    .timeline .card p { font-size: 17px; }
+    .metric-top { display: grid; grid-template-columns: .65fr 1.35fr; gap: 27px; align-items: center; margin: 21px 0 17px; }
+    .metric-top .stat { padding: 15px 22px; }
+    .metric-top .stat p { font-size: 18px; margin-top: 9px; }
+    .metric-top p { font-size: 19px; }
+    .test-table th, .test-table td { padding: 7px 12px; }
+    .test-table td { font-size: 15px; }
+    .test-table th { font-size: 13px; }
+    .end-grid { display: grid; grid-template-columns: 1fr .9fr; gap: 44px; align-items: center; margin-top: 46px; }
+    .end-copy p { max-width: 555px; margin-top: 20px; color: #e2e5ee; }
+    .end-card { background: var(--mint); border-radius: 18px; color: var(--ink); padding: 26px; }
+    .end-card .caps { color: var(--green); }
+    .end-card p { margin: 10px 0 15px; font-size: 18px; }
+    .end-card code { display: block; padding: 12px 14px; background: var(--night); color: var(--white); border-radius: 8px; font-size: 17px; }
+    @page { size: 1280px 720px; margin: 0; }
+    @media print {
+      *, *::before, *::after { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      html, body { width: 1280px; margin: 0; padding: 0; background: transparent; }
+      main { display: block; padding: 0; }
+      .slide { display: block; break-inside: avoid; break-after: page; }
+      .slide:last-child { break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+<main aria-label="Tareekh pitch deck">
+  <section class="slide dark" aria-labelledby="title-1">
+    <div class="billboard">
+      <div>
+        <span class="kicker">Build for Bharat · Round 2</span>
+        <h1 id="title-1">Tareekh</h1>
+        <p class="cover-subtitle">Your court date, explained in a phone call.</p>
+        <p class="cover-desc">A Hindi voice service for civil litigants in Sitapur, grounded in volunteer-reviewed court records.</p>
+        <div class="cover-tags"><span class="label">Team Skill Issue</span><span class="label">Public infrastructure and civic services</span></div>
+      </div>
+      <div class="call-sample" aria-label="Example call with a synthetic case">
+        <span class="caps">A question Ramkali can ask</span>
+        <div class="conversation">
+          <p class="sent">“Agli tareekh kab hai?”</p>
+          <p class="received"><strong>4 December 2026, Shukravaar</strong>20 November ka aadesh. Ise 26 November ko jaancha gaya.</p>
+        </div>
+        <div class="call-meta"><span>Hindi voice</span><span>Synthetic example</span></div>
+      </div>
+    </div>
+    <footer class="foot"><span>Scaler × Wispr Flow</span><span>01 / 12</span></footer>
+  </section>
+
+  <section class="slide" aria-labelledby="title-2">
+    <span class="kicker">The problem</span>
+    <h2 id="title-2">A correct date can still leave the next step unclear.</h2>
+    <p class="lead" style="max-width: 1053px; margin-top: 18px">The question returns before hearings and after adjournments. A litigant may check eCourts with help, call a relative or lawyer’s clerk, or visit court to clarify what to do.</p>
+    <div class="grid three" style="margin-top: 31px">
+      <div class="stat"><strong>1.12 crore</strong><p>Pending civil cases in India’s district and subordinate courts</p></div>
+      <div class="stat"><strong>18.43 lakh</strong><p>Pending civil cases in Uttar Pradesh’s district and subordinate courts</p></div>
+      <div class="stat"><strong>210</strong><p>Pending civil suits at the Sidhauli Gram Nyayalaya in Sitapur</p></div>
+    </div>
+    <p class="source evidence">India and UP are from the NJDG snapshot of 9 March 2026. Sidhauli is the closing balance on 31 March 2024. <a href="https://sansad.in/getFile/loksabhaquestions/annex/187/AU3501_T9MyFa.pdf?source=pqals">Lok Sabha answer 3501, Annexure II</a> · <a href="https://njdg.ecourts.gov.in/njdg_v3/?p=home">Live NJDG</a> · <a href="https://dc.allahabadhighcourt.in/assets/documents/acr/objection_document17231064388.pdf">Allahabad High Court yearwise return</a> · <a href="https://ecommitteesci.gov.in/service/ecourts-services-mobile-application/">eCourts Services app</a></p>
+    <p class="note" style="margin-top: 18px"><strong>Pilot hypothesis.</strong> Hearing the verified date and who must act will help callers plan the visit with less assistance. Pendency counts are per case.</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>02 / 12</span></footer>
+  </section>
+
+  <section class="slide white" aria-labelledby="title-3">
+    <span class="kicker">The caller</span>
+    <h2 id="title-3">Ramkali has three questions before she travels.</h2>
+    <div class="persona">
+      <div class="persona-card">
+        <span class="caps">Illustrative user</span>
+        <h3>Ramkali, 58</h3>
+        <p>A widow in rural Sitapur with a long-running land dispute. She uses a keypad phone and may rely on a relative or a lawyer’s clerk for an update.</p>
+        <p style="margin-top: 15px">A trip made on an outdated date can cost her bus fare and a day’s work.</p>
+      </div>
+      <div>
+        <div class="quote-row"><strong>01</strong><div><h3>“Agli tareekh kab hai?”</h3><p>When is the next hearing, and when was the date checked?</p></div></div>
+        <div class="quote-row"><strong>02</strong><div><h3>“Pichhli baar kya hua?”</h3><p>What happened in the last hearing?</p></div></div>
+        <div class="quote-row"><strong>03</strong><div><h3>“Kya lana hai?”</h3><p>Which document did the court ask for, and who has to file it?</p></div></div>
+      </div>
+    </div>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>03 / 12</span></footer>
+  </section>
+
+  <section class="slide" aria-labelledby="title-4">
+    <span class="kicker">The call</span>
+    <h2 id="title-4">One call. Questions in the caller’s words.</h2>
+    <p class="lead" style="max-width: 1080px; margin-top: 18px">Browser speech makes this flow testable now. A phone adapter would let a keypad-phone caller use the same questions, hear the answer and ask for a repeat without navigating an app.</p>
+    <div class="grid four flow">
+      <div class="card"><span class="flow-num">1</span><h3>Enter a private PIN</h3><p>Speak four digits or use the keypad.</p></div>
+      <div class="card"><span class="flow-num">2</span><h3>Choose the case</h3><p>When two or more cases are linked, say which one.</p></div>
+      <div class="card"><span class="flow-num">3</span><h3>Ask in Hindi</h3><p>Hear the date, last order, documents, or attendance direction.</p></div>
+      <div class="card"><span class="flow-num">4</span><h3>Repeat or get help</h3><p>Say “dobara” or request a volunteer callback.</p></div>
+    </div>
+    <p class="keyline"><strong>Keypad fallback</strong> &nbsp; 1 Next date &nbsp;·&nbsp; 2 Last order &nbsp;·&nbsp; 3 Documents &nbsp;·&nbsp; 4 Attendance &nbsp;·&nbsp; 9 Repeat &nbsp;·&nbsp; 0 Callback &nbsp;·&nbsp; # End</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>04 / 12</span></footer>
+  </section>
+
+  <section class="slide white" aria-labelledby="title-5">
+    <span class="kicker">Browser simulator</span>
+    <h2 id="title-5">Hear the answer. See the record.</h2>
+    <div class="story-grid">
+      <figure class="capture">
+        <div class="capture-frame"><img src="assets/call-simulator.png" alt="Tareekh simulator showing a verified answer and the supporting order"></div>
+        <figcaption>Call simulator · Synthetic demo data</figcaption>
+      </figure>
+      <div class="story-copy">
+        <div class="card mint"><h3>4 December 2026</h3><p>Tareekh reads the full date, computes Friday, and says when it was checked.</p></div>
+        <div class="card"><h3>Certified khatauni copy</h3><p>The order directs the plaintiff to file it. The reply keeps that role and the certification requirement.</p></div>
+        <div class="card"><h3>Check the source</h3><p>The simulator displays the order text, reviewer, last check and review expiry.</p></div>
+      </div>
+    </div>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>05 / 12</span></footer>
+  </section>
+
+  <section class="slide" aria-labelledby="title-6">
+    <span class="kicker">Volunteer console</span>
+    <h2 id="title-6">A corrected date changes the reminder.</h2>
+    <div class="story-grid">
+      <figure class="capture">
+        <div class="capture-frame"><img src="assets/reminder-reschedule.png" alt="Volunteer console showing a cancelled reminder and a newly scheduled reminder"></div>
+        <figcaption>Volunteer console · Synthetic demo data</figcaption>
+      </figure>
+      <div class="story-copy">
+        <div class="card"><h3>Review the record</h3><p>Enrol callers, record consent, enter orders, and approve the facts a caller can hear.</p></div>
+        <div class="card"><h3>Replace the reminder</h3><p>The hearing moves from 4 to 5 December. The 3 December reminder is cancelled and a new one is scheduled for 4 December at 6 pm IST.</p></div>
+        <div class="card mint"><h3>Try it with the test clock</h3><p>The simulator presents the reminder and asks for the PIN before reading the date.</p></div>
+      </div>
+    </div>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>06 / 12</span></footer>
+  </section>
+
+  <section class="slide dark" aria-labelledby="title-7">
+    <span class="kicker">Trust and privacy</span>
+    <h2 id="title-7">A date needs a source and a valid review.</h2>
+    <div class="proof-steps">
+      <div><span class="caps">Source</span><h3>Store the original record</h3><p>Keep the dated order and the case metadata as separate sources. Record who reviewed them and when.</p></div>
+      <div><span class="caps">Review</span><h3>Release approved facts</h3><p>Templates use approved, unexpired facts and preserve party roles and explicit directions.</p></div>
+      <div><span class="caps">Fallback</span><h3>Offer a callback</h3><p>A missing, stale or conflicting fact produces a clear uncertainty message and an offer of human help.</p></div>
+    </div>
+    <div class="trust-details">
+      <div><h3>Shared phones</h3><p>Check the PIN and spoken-detail consent before case disclosure. Require separate permission for reminders and record no call audio in the app.</p></div>
+      <div><h3>Advice and attendance</h3><p>For strategy, outcomes, or attendance without an explicit order, direct the caller to a lawyer or volunteer.</p></div>
+    </div>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>07 / 12</span></footer>
+  </section>
+
+  <section class="slide white" aria-labelledby="title-8">
+    <span class="kicker">Who it serves</span>
+    <h2 id="title-8">Start with civil litigants in Sitapur.</h2>
+    <p class="lead" style="max-width: 1030px; margin-top: 18px">Prioritise people who use shared or keypad phones, have difficulty reading court records, or rely on someone else for updates.</p>
+    <div class="grid three reach">
+      <div class="card mint"><span class="caps">Sitapur district</span><strong class="number">44.8 lakh</strong><p>Residents in Census 2011. Begin with about <strong>50 consenting litigants</strong> through a local legal-aid partner.</p></div>
+      <div class="card"><span class="caps">Uttar Pradesh</span><strong class="number">18.43 lakh</strong><p>Pending civil cases in district and subordinate courts. Expand district by district as volunteer review capacity grows.</p></div>
+      <div class="card"><span class="caps">Hindi-speaking regions</span><strong class="number">52.8 crore</strong><p>People in India under the Hindi mother-tongue category in Census 2011. Validate dialects in each new setting.</p></div>
+    </div>
+    <p class="source evidence">Sources <a href="https://sitapur.nic.in/">District Sitapur</a> · <a href="https://sansad.in/getFile/loksabhaquestions/annex/187/AU3501_T9MyFa.pdf?source=pqals">Lok Sabha answer 3501, Annexure II, 13 March 2026</a> · <a href="https://censusindia.gov.in/nada/index.php/catalog/42458/download/46089/C-16_25062018.pdf">Census of India 2011, Table C-16</a>. Population, case counts and pilot enrolment measure different things.</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>08 / 12</span></footer>
+  </section>
+
+  <section class="slide" aria-labelledby="title-9">
+    <span class="kicker">Dependencies and failures</span>
+    <h2 id="title-9">What happens when a dependency fails?</h2>
+    <table class="dependencies">
+      <thead><tr><th scope="col">Dependency</th><th scope="col">Risk</th><th scope="col">Response</th></tr></thead>
+      <tbody>
+        <tr><td>Web Speech</td><td>Mic blocked, background noise or a misheard phrase</td><td>Clarify or repeat. Offer keypad and typed input in the simulator.</td></tr>
+        <tr><td>Optional Sarvam speech</td><td>Key missing or speech request fails</td><td>Use browser speech or the simulator’s on-screen input.</td></tr>
+        <tr><td>Telephony provider</td><td>Unconfigured adapter or delivery failure</td><td>Use simulated reminders today. In a pilot, track delivery failures and retry only within consent and call-hour limits.</td></tr>
+        <tr><td>Review volunteers</td><td>Review or callback queue grows</td><td>Cap enrolment to available reviewers and measure callback turnaround.</td></tr>
+        <tr><td>Court records</td><td>Order unavailable, past review expiry or competing dates</td><td>Hold the affected answer and request human verification.</td></tr>
+      </tbody>
+    </table>
+    <p class="note" style="margin-top: 21px"><strong>Pilot stop rule.</strong> Pause the affected feature after any critical factual error or unauthorised disclosure, then investigate before reopening it.</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>09 / 12</span></footer>
+  </section>
+
+  <section class="slide white" aria-labelledby="title-10">
+    <span class="kicker">Pilot proposal</span>
+    <h2 id="title-10">Eight weeks with about 50 litigants.</h2>
+    <p class="lead" style="margin-top: 18px; max-width: 1090px">Seek a Sitapur legal-aid partner, such as the District Legal Services Authority (DLSA), to review records and own callback follow-up.</p>
+    <div class="grid four timeline">
+      <div class="card mint"><span class="caps">Weeks 1–2</span><h3>Set up</h3><p>Agree on scope, record access, consent, coverage hours and escalation.</p></div>
+      <div class="card"><span class="caps">Weeks 3–4</span><h3>Enrol</h3><p>Link verified cases, record how people get updates now, and run first calls.</p></div>
+      <div class="card"><span class="caps">Weeks 5–6</span><h3>Operate</h3><p>Run consented reminders and measure understanding, repeat use and volunteer effort.</p></div>
+      <div class="card"><span class="caps">Weeks 7–8</span><h3>Review</h3><p>Check outcomes and safety. Decide whether to enrol more callers in Sitapur.</p></div>
+    </div>
+    <p class="note" style="margin-top: 24px"><strong>Test the assisted enrolment funnel.</strong> Count legal-aid referrals, consented case links, first completed calls and return use at the next hearing, with conversion at each step.</p>
+    <p class="source" style="margin-top: 12px">Partnership proposed with the DLSA or another local legal-aid organisation. <a href="https://sitapur.dcourts.gov.in/list-of-judges/">District and Sessions Court, Sitapur</a>.</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>10 / 12</span></footer>
+  </section>
+
+  <section class="slide" aria-labelledby="title-11">
+    <span class="kicker">Measurement</span>
+    <h2 id="title-11">Can callers explain what they heard?</h2>
+    <div class="metric-top">
+      <div class="stat"><strong>≥85%</strong><p>Correct immediate understanding, pilot target</p></div>
+      <p>Compare before-and-after recall of the date and direction, including when the order gives no direction. Track next-hearing return use, callbacks per 10 calls, volunteer time, deliveries and reported avoidable trips.</p>
+    </div>
+    <p style="margin-bottom: 6px"><strong>Five-person usability task</strong> <span class="quiet small">Find your next hearing date and say what you must bring.</span></p>
+    <table class="test-table">
+      <thead><tr><th scope="col">Participant</th><th scope="col">Finished unaided</th><th scope="col">Time</th><th scope="col">Repeats</th><th scope="col">Correct date and direction</th></tr></thead>
+      <tbody>
+        <tr><td>01</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>02</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>03</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>04</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
+        <tr><td>05</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
+      </tbody>
+    </table>
+    <p class="source" style="margin-top: 13px"><strong>0 critical factual errors across 30 synthetic question–record pairs.</strong> Intent matching was tested on 98 utterances. Usability testing is pending.</p>
+    <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>11 / 12</span></footer>
+  </section>
+
+  <section class="slide dark" aria-labelledby="title-12">
+    <span class="kicker">Team Skill Issue</span>
+    <h2 id="title-12" style="max-width: 980px">Help Ramkali plan her next court visit.</h2>
+    <div class="end-grid">
+      <div class="end-copy">
+        <h3 style="font-size: 29px">The next milestone</h3>
+        <p>Secure a local legal-aid partner with a review lead and a callback owner. Run the Sitapur feasibility pilot with consented participants and measure whether they can explain the next step themselves.</p>
+        <p class="small">Build for Bharat · Public infrastructure and civic services</p>
+      </div>
+      <div class="end-card">
+        <span class="caps">Try the browser prototype</span>
+        <p>Includes 12 synthetic cases, the call simulator, and the volunteer console. The telephony adapter is unconfigured and the prototype uses manually reviewed demo records.</p>
+        <code>docker compose up</code>
+        <p class="small" style="margin-bottom: 0"><a href="http://localhost:8080">localhost:8080</a> · English and Hindi simulator</p>
+      </div>
+    </div>
+    <footer class="foot"><span>Scaler × Wispr Flow</span><span>12 / 12</span></footer>
+  </section>
+</main>
+</body>
+</html>

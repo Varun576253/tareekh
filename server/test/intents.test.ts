@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { dateMentioned, describeDate, parseDate, reminderTime } from '../src/dates.js';
+import { detectIntent, type Intent } from '../src/intents.js';
+import { parseCaseChoice, parsePin } from '../src/numbers.js';
+
+const utterances: Record<Intent, string[]> = {
+  next_date: [
+    'Agli tareekh kab hai?', 'next date', 'kab jaana hai', 'peshi kab hai', 'अगली तारीख',
+    'aagli tarikh kb hai', 'when is my court hearing?', 'अगली date क्या है?',
+    'अगली पेशी बताइए', 'अगली सुनवाई', 'तारीख़ कब है', 'court ki date',
+    'jaana kab hai', 'tareekh', 'suniwai kab hai', 'next तारीख', 'Court कब जाना है?',
+  ],
+  last_order: [
+    'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',
+    'पिछली बार क्या हुआ', 'पिछली सुनवाई', 'पिछले आदेश में क्या है?', 'last order', 'previous hearing',
+    'pichli bar kya huwa', 'pichale order ka batao', 'order me kya likha tha', 'ऑर्डर में क्या लिखा?',
+  ],
+  documents: [
+    'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या जमा करना है',
+    'kaunsa kagaj', 'kaun sa dastaavez', 'which documents should I bring?', 'what should I file?', 'paper?',
+    'certified copy', 'khatauni chahiye?', 'dastavez', 'pichli baar kya laana bola tha', 'explicit directions',
+  ],
+  attendance: [
+    'mujhe khud jaana hai?', 'क्या मुझे स्वयं उपस्थित होना है?', 'do I need to attend?',
+    'hazir hona hai?', 'jana jaruri hai?', 'मुझे जाना पड़ेगा?', 'kya mujhe haazir hona hai?',
+    'personal attendance', 'personally go', 'in person', 'must I appear?', 'हाज़िरी का क्या?',
+  ],
+  repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh'],
+  callback: [
+    'kisi se baat karni hai', 'call back please', 'स्वयंसेवक से बात करनी है', 'कॉल बैक',
+    'मुझे इंसान से बात करना है', 'talk to someone', 'human help', 'sahayata chahiye', 'फोन वापस करो',
+  ],
+  end: ['bas', 'dhanyavaad', 'band karo', 'धन्यवाद', 'bye', 'फोन काट दो', 'ab call band kar do', 'hang up', 'शुक्रिया'],
+  advice: [
+    'case jeetungi?', 'kya karun?', 'क्या करना चाहिए', 'मैं केस जीतूंगी क्या?', 'will I win the case?',
+    'what should i do?', 'kya hoga agar main nahi gayi', 'क्या होगा अगर मैं नहीं आई?', 'vakil ka number',
+  ],
+  unknown: ['namaste', 'hello hello', '', 'mera gaon biswan hai', 'weather in Sitapur', 'theek hai'],
+};
+
+describe('Hindi and Hinglish intent recognition', () => {
+  for (const [intent, variants] of Object.entries(utterances)) {
+    it.each(variants)(intent + ' ← %s', (utterance) => expect(detectIntent(utterance)).toBe(intent));
+  }
+});
+
+describe('PIN and case-choice recognition', () => {
+  it.each([
+    ['1234', '1234'], ['1 2 3 4', '1234'], ['एक दो तीन चार', '1234'], ['ek do teen chaar', '1234'],
+    ['baarah chautees', '1234'], ['बारह चौंतीस', '1234'], ['१२ ३४', '1234'],
+    ['मेरा पिन है १ 2 ३ four', '1234'], ['PIN twelve 34', '1234'], ['my pin is zero nine naU 8', '0998'],
+    ['1234 है', '1234'], ['१२३४५', null], ['123', null], ['one two three four five', null],
+    ['muJhe 1234 bolo', null], ['#', null], ['खुद चार', null],
+  ])('parses PIN %s', (input, expected) => expect(parsePin(input)).toBe(expected));
+
+  it.each([
+    ['pehla', 1], ['पहला वाला', 1], ['doosra case', 2], ['case number one', 1],
+    ['२', 2], ['तीसरा', 3], ['0', null], ['1 2', null], ['order 1', null], ['neither', null],
+  ])('parses case choice %s', (input, expected) => expect(parseCaseChoice(input)).toBe(expected));
+});
+
+describe('calendar dates and India reminder time', () => {
+  it.each([
+    ['04.12.2026', '2026-12-04'], ['०४/१२/२०२६', '2026-12-04'], ['2026-12-04', '2026-12-04'],
+    ['4 Dec 2026', '2026-12-04'], ['December 4, 2026', '2026-12-04'], ['4 दिसंबर 2026', '2026-12-04'], ['29/02/2028', '2028-02-29'],
+    ['31/11/2026', null], ['29/02/2026', null], ['04/12.2026', null], ['4 December', null], ['02/31/2026', null],
+  ])('validates %s', (input, expected) => expect(parseDate(input)).toBe(expected));
+
+  it('computes Friday for the documented Ramkali date in every host timezone', () => {
+    expect(describeDate('2026-12-04')).toMatchObject({ latin: '4 December 2026', weekdayLatin: 'Shukravaar' });
+    expect(reminderTime('2026-12-04')).toBe('2026-12-03T12:30:00.000Z');
+  });
+
+  it('finds a complete hearing date inside a supporting excerpt', () => {
+    expect(dateMentioned('List on ०४.१२.२०२६.', '2026-12-04')).toBe(true);
+    expect(dateMentioned('Hearing on December 4, 2026.', '2026-12-04')).toBe(true);
+    expect(dateMentioned('List on 04.12.2026.', '2026-12-14')).toBe(false);
+    expect(dateMentioned('Day 4 December.', '2026-12-04')).toBe(false);
+  });
+});

@@ -1,0 +1,13 @@
+.git
+.build
+.claude
+.env
+.env.*
+node_modules
+**/node_modules
+**/dist
+data
+*.db*
+deck
+docs
+coverage

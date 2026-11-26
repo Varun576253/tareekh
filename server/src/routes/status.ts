@@ -1,0 +1,63 @@
+import express, { Router } from 'express';
+import type { Db } from '../db.js';
+import { nowIso } from '../db.js';
+import { sarvamStatus, synthesize, transcribe } from '../sarvam.js';
+import type { CallService } from '../session.js';
+import type { TelephonyAdapter } from '../telephony.js';
+import { callerLine } from './call.js';
+
+export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAdapter) {
+  const router = Router();
+  const quota = new Map<string, { count: number; until: number }>();
+
+  function allowRequest(line: string) {
+    const now = Date.now();
+    for (const [key, value] of quota) if (value.until < now) quota.delete(key);
+    const previous = quota.get(line) ?? { count: 0, until: now + 60_000 };
+    if (previous.count >= 12) return false;
+    quota.set(line, { ...previous, count: previous.count + 1 });
+    return true;
+  }
+
+  router.get('/health', (_req, res) => {
+    db.prepare('SELECT 1').get();
+    res.json({ status: 'ok' });
+  });
+  router.get('/status', (_req, res) => res.json({
+    sarvam: sarvamStatus(), telephony: telephony.status(), synthetic: true, clock: nowIso(db),
+  }));
+  router.get('/telephony/status', (_req, res) => res.json(telephony.status()));
+  router.get('/reminders/incoming', (_req, res) => res.json({ pending: calls.hasIncoming() }));
+
+  router.post('/voice/stt', express.raw({ type: ['audio/*', 'video/webm'], limit: '2mb' }), async (req, res) => {
+    if (sarvamStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });
+    const mime = req.get('content-type')?.split(';')[0] ?? '';
+    if (!Buffer.isBuffer(req.body) || !req.body.length || !/^(?:audio\/(?:webm|wav|ogg|mp4)|video\/webm)$/.test(mime)) {
+      return res.status(400).json({ error: 'Record a short utterance in a supported audio format.' });
+    }
+    const line = callerLine(req);
+    if (!calls.allowProvider(req.get('X-Tareekh-Call') ?? '', line)) return res.status(401).json({ error: 'Open an authorised call first.' });
+    if (!allowRequest(line)) return res.status(429).json({ error: 'Please use the browser or keypad.' });
+    try {
+      res.json(await transcribe(req.body, mime));
+    } catch {
+      res.status(502).json({ error: 'Speech provider unavailable. You can use the browser microphone or keypad.' });
+    }
+  });
+  router.post('/voice/tts', async (req, res) => {
+    if (sarvamStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });
+    const text: unknown = req.body?.text;
+    const line = callerLine(req);
+    if (typeof text !== 'string' || !text.length || text.length > 2500
+      || !calls.allowProvider(req.get('X-Tareekh-Call') ?? '', line, text)) {
+      return res.status(400).json({ error: 'Only the latest call response can be read.' });
+    }
+    if (!allowRequest(line)) return res.status(429).json({ error: 'Please use the browser voice.' });
+    try {
+      res.type('audio/wav').send(await synthesize(text));
+    } catch {
+      res.status(502).json({ error: 'Speech provider unavailable. Use the browser voice.' });
+    }
+  });
+  return router;
+}

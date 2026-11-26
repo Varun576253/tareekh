@@ -1,0 +1,184 @@
+interface RecognitionAlternative { transcript: string; confidence: number }
+interface RecognitionResult {
+  readonly isFinal: boolean;
+  readonly 0: RecognitionAlternative;
+}
+interface RecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<RecognitionResult>;
+}
+interface Recognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: RecognitionEvent) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onspeechstart: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type VoiceWindow = Window & { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
+
+export interface Listening {
+  finish(): void;
+  abort(): void;
+}
+
+export type VoiceFailure = 'permission' | 'device' | 'service';
+
+interface VoiceEvents {
+  interim(text: string): void;
+  result(text: string, confidence?: number): void;
+  silence(): void;
+  error(reason: VoiceFailure): void;
+}
+
+const recognitionConstructor = () => {
+  const voiceWindow = window as VoiceWindow;
+  return voiceWindow.SpeechRecognition ?? voiceWindow.webkitSpeechRecognition;
+};
+
+export function voiceSupported(sarvam: boolean) {
+  return window.isSecureContext && Boolean(recognitionConstructor() || (sarvam && navigator.mediaDevices && 'MediaRecorder' in window));
+}
+
+export function listenBrowser(events: VoiceEvents): Listening {
+  const Constructor = recognitionConstructor();
+  if (!Constructor) throw new Error('Speech recognition unavailable');
+  const recognition = new Constructor();
+  recognition.lang = 'hi-IN';
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  let done = false;
+  let userStopped = false;
+  let timer: number;
+
+  function settle(callback: () => void) {
+    if (done) return;
+    done = true;
+    window.clearTimeout(timer);
+    callback();
+  }
+
+  function timeout() {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      settle(events.silence);
+      recognition.abort();
+    }, 8000);
+  }
+
+  recognition.onspeechstart = timeout;
+  recognition.onresult = (event) => {
+    const result = event.results[event.resultIndex];
+    const speech = result[0];
+    if (result.isFinal && speech.transcript.trim()) {
+      settle(() => {
+        recognition.abort();
+        events.result(speech.transcript.trim(), speech.confidence);
+      });
+    } else if (!done) {
+      timeout();
+      events.interim(speech.transcript);
+    }
+  };
+  recognition.onerror = ({ error }) => {
+    if (error === 'no-speech') settle(events.silence);
+    else if (error !== 'aborted') settle(() => events.error(error === 'not-allowed' || error === 'service-not-allowed'
+      ? 'permission' : error === 'audio-capture' ? 'device' : 'service'));
+  };
+  recognition.onend = () => settle(userStopped ? () => events.interim('') : events.silence);
+  recognition.start();
+  timeout();
+
+  return {
+    finish() {
+      if (done) return;
+      userStopped = true;
+      recognition.stop();
+    },
+    abort() {
+      settle(() => {});
+      recognition.abort();
+    },
+  };
+}
+
+export function listenSarvam(events: VoiceEvents, sessionId: string): Listening {
+  let recorder: MediaRecorder | undefined;
+  let stream: MediaStream | undefined;
+  let context: AudioContext | undefined;
+  let timer: number;
+  let aborted = false;
+  let silent = false;
+  const chunks: Blob[] = [];
+  const request = new AbortController();
+
+  function cleanUp() {
+    window.clearInterval(timer);
+    stream?.getTracks().forEach((track) => track.stop());
+    void context?.close().catch(() => {});
+  }
+
+  navigator.mediaDevices.getUserMedia({ audio: true }).then((audioStream) => {
+    stream = audioStream;
+    if (aborted) { cleanUp(); return; }
+    recorder = new MediaRecorder(audioStream);
+    recorder.ondataavailable = ({ data }) => { if (data.size) chunks.push(data); };
+    recorder.onerror = () => { cleanUp(); if (!aborted) events.error('device'); };
+    recorder.onstop = async () => {
+      cleanUp();
+      if (aborted) return;
+      if (silent || !chunks.length) { events.silence(); return; }
+      try {
+        const response = await fetch('/api/voice/stt', {
+          method: 'POST', headers: { 'X-Tareekh-Call': sessionId },
+          body: new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' }), signal: request.signal,
+        });
+        if (!response.ok) throw new Error('Speech recognition failed');
+        const { text } = await response.json() as { text: string };
+        if (!aborted) text?.trim() ? events.result(text.trim()) : events.silence();
+      } catch {
+        if (!aborted) events.error('service');
+      }
+    };
+
+    recorder.start();
+    context = new AudioContext();
+    const analyser = context.createAnalyser();
+    context.createMediaStreamSource(audioStream).connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    const started = performance.now();
+    let lastVoice = 0;
+    timer = window.setInterval(() => {
+      if (recorder?.state !== 'recording') return;
+      const now = performance.now();
+      analyser.getByteTimeDomainData(samples);
+      const rms = Math.sqrt(samples.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / samples.length);
+      if (rms > 3.2) lastVoice = now;
+      if ((lastVoice && now - lastVoice > 850) || now - started > (lastVoice ? 14000 : 8000)) {
+        silent = !lastVoice;
+        recorder.stop();
+      }
+    }, 100);
+  }).catch((error: unknown) => {
+    cleanUp();
+    if (!aborted) events.error(error instanceof DOMException && error.name === 'NotAllowedError' ? 'permission' : 'device');
+  });
+
+  return {
+    finish() {
+      if (recorder?.state === 'recording') recorder.stop();
+      else if (!recorder) { aborted = true; events.interim(''); }
+    },
+    abort() {
+      aborted = true;
+      request.abort();
+      if (recorder?.state === 'recording') recorder.stop();
+      cleanUp();
+    },
+  };
+}

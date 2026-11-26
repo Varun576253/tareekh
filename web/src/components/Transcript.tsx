@@ -1,0 +1,81 @@
+import { useEffect, useRef, type FormEvent } from 'react';
+import type { CallReply } from '../api';
+import { intentLabel, type Copy, type Language } from '../i18n';
+import { Icon } from './Icon';
+
+export interface Turn {
+  role: 'user' | 'service';
+  text: string;
+  gloss?: string;
+}
+
+interface TranscriptProps {
+  labels: Copy;
+  language: Language;
+  turns: Turn[];
+  call: CallReply | null;
+  interim: string;
+  entry: string;
+  pending: boolean;
+  repeat: boolean;
+  onEntry(value: string): void;
+  onSubmit(value: string): void;
+  onPick(number: number): void;
+  onRepeat(): void;
+}
+
+export function Transcript({ labels: t, language, turns, call, interim, entry, pending, repeat, onEntry, onSubmit, onPick, onRepeat }: TranscriptProps) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const stage = call?.stage;
+  const active = stage && stage !== 'ended';
+  const privateEntry = stage === 'pin';
+  const placeholder = privateEntry ? t.typePin : stage === 'pick' ? t.typePick : t.typeQuestion;
+
+  useEffect(() => {
+    const panel = scroll.current;
+    if (panel) panel.scrollTop = panel.scrollHeight;
+  }, [turns.length, interim, pending]);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (entry.trim()) onSubmit(entry.trim());
+  }
+
+  return (
+    <section className="card transcript" data-testid="call-transcript" aria-labelledby="transcript-title">
+      <header className="card-title">
+        <span className="heading-icon"><Icon name="messages" size={21} /></span>
+        <div><h2 id="transcript-title">{t.transcript}</h2><p>{t.transcriptSub}</p></div>
+        {repeat && active && <button className="icon-button repeat-answer" type="button" onClick={onRepeat} aria-label={t.repeat} title={t.repeat} disabled={pending} data-testid="repeat-answer"><Icon name="refresh" size={19}/></button>}
+      </header>
+      <div className="conversation" ref={scroll} role="log" aria-live="polite" aria-relevant="additions">
+        {!turns.length && !pending && <div className="empty-transcript"><span className="empty-wave"><Icon name="waveform" size={26} /></span><p>{t.placeholder}</p></div>}
+        {turns.map((turn, index) => (
+          <div className={`turn ${turn.role}`} key={index}>
+            <div className="turn-name">{turn.role === 'service' ? <><Icon name="waveform" size={14} />{t.tareekh}</> : t.you}</div>
+            <p lang={turn.role === 'service' ? 'hi' : undefined}>{turn.text}</p>
+            {turn.gloss && turn.gloss !== turn.text && <p className="gloss" lang="hi-Latn">{turn.gloss}</p>}
+          </div>
+        ))}
+        {interim && <div className="turn user interim"><div className="turn-name">{t.speechStart}</div><p>{privateEntry ? '● ● ● ●' : interim}</p></div>}
+        {pending && <p className="working-state"><span />{t.working}</p>}
+      </div>
+      {active && <>
+        {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
+          {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
+        </div>}
+        <form className="question-form" onSubmit={submit}>
+          {privateEntry && <Icon name="lock" size={17} />}
+          <input ref={field} data-testid="question-input" aria-label={t.typeLabel} value={entry} type={privateEntry ? 'password' : 'text'} inputMode={privateEntry ? 'numeric' : undefined}
+            autoComplete="off" maxLength={privateEntry ? 80 : 300} onChange={(event) => onEntry(event.target.value)} placeholder={placeholder} />
+          <button className="button primary-button" data-testid="send-question" type="submit" disabled={pending || !entry.trim()}>{t.send}</button>
+        </form>
+      </>}
+      <div className={`intent-strip${call?.intent ? ' has-intent' : ''}`}>
+        <Icon name={call?.intent ? 'check' : 'info'} size={16}/>
+        {call?.intent ? <span>{t.understood} <strong data-testid="intent-chip">{intentLabel(call.intent, language)}</strong></span> : <span>{t.noIntent}</span>}
+      </div>
+    </section>
+  );
+}

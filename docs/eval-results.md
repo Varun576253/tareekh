@@ -1,0 +1,45 @@
+# Grounding evaluation
+
+**0 critical factual errors across 30 synthetic question and record pairs.**
+
+Each row checks intent, disclosure, a source or deferral reason, and phrases defined in the evaluation fixture. Critical checks cover the hearing date and weekday, party roles, certified copies, attendance, conflicts, expiry and restricted access.
+
+The language check verifies that both Hindi speech text and a Roman-Hindi gloss are present. The five-person user test sheet measures listener comprehension.
+
+- Critical checks passed: 30/30
+- Hindi and Roman-Hindi output present: 30/30
+
+| # | Case | Question | Expected record behavior | Result |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | Agli tareekh kab hai? | order | Pass |
+| 2 | 1 | पिछली बार क्या हुआ? | order | Pass |
+| 3 | 1 | Kya lana hai? | order | Pass |
+| 4 | 1 | मुझे खुद जाना है? | order | Pass |
+| 5 | 2 | Agli peshi kab hai? | order | Pass |
+| 6 | 2 | last hearing | order | Pass |
+| 7 | 3 | next date | order | Pass |
+| 8 | 3 | pichli baar kya hua | order | Pass |
+| 9 | 4 | अगली तारीख? | missing | Pass |
+| 10 | 4 | What happened? | missing | Pass |
+| 11 | 4 | Which documents should I bring? | missing | Pass |
+| 12 | 5 | peshi kab hai? | conflict | Pass |
+| 13 | 5 | Pichhli baar kya hua? | order | Pass |
+| 14 | 6 | When is my hearing? | metadata | Pass |
+| 15 | 6 | last hearing | order | Pass |
+| 16 | 7 | तारीख़ कब है? | stale | Pass |
+| 17 | 7 | पिछले आदेश में क्या है? | stale | Pass |
+| 18 | 7 | क्या लेकर आना है? | stale | Pass |
+| 19 | 7 | Do I need to attend? | stale | Pass |
+| 20 | 8 | kaunse kagaz? | order | Pass |
+| 21 | 8 | Last order? | order | Pass |
+| 22 | 9 | Mujhe khud jaana hai? | order | Pass |
+| 23 | 9 | pichhli baar kya hua? | order | Pass |
+| 24 | 10 | Kya lana hai? | order | Pass |
+| 25 | 10 | Last order | order | Pass |
+| 26 | 11 | अगली तारीख कब है? | order | Pass |
+| 27 | 11 | Kaunsa kagaz? | restricted | Pass |
+| 28 | 11 | Pichhli baar kya hua? | restricted | Pass |
+| 29 | 12 | next date | order | Pass |
+| 30 | 12 | क्या कागज़ लाना है? | order | Pass |
+
+Reproduce with npm test. Question and answer expectations are in server/test/eval-pairs.json.

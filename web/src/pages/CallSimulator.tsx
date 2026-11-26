@@ -1,0 +1,291 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError, type CallReply, type InputKind, type Status } from '../api';
+import { Icon } from '../components/Icon';
+import { Phone } from '../components/Phone';
+import { SourcePanel } from '../components/SourcePanel';
+import { StatusBar } from '../components/StatusBar';
+import { Transcript, type Turn } from '../components/Transcript';
+import { copy, intentLabel, type Language } from '../i18n';
+import { listenBrowser, listenSarvam, voiceSupported, type Listening, type VoiceFailure } from '../voice/stt';
+import { speak } from '../voice/tts';
+
+function storedMute() {
+  return window.sessionStorage.getItem('tareekh-muted') === '1';
+}
+
+export function CallSimulator({ language, status }: { language: Language; status: Status | null }) {
+  const t = copy[language];
+  const [call, setCall] = useState<CallReply | null>(null);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [entry, setEntry] = useState('');
+  const [keypad, setKeypad] = useState(() => !window.matchMedia('(max-width: 700px)').matches);
+  const [keypadPin, setKeypadPin] = useState('');
+  const [pending, setPending] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [muted, setMuted] = useState(storedMute);
+  const [interim, setInterim] = useState('');
+  const [notice, setNotice] = useState('');
+  const [micError, setMicError] = useState(false);
+  const [incoming, setIncoming] = useState(false);
+  const [canRepeat, setCanRepeat] = useState(false);
+  const current = useRef<CallReply | null>(null);
+  const capture = useRef<Listening | null>(null);
+  const playback = useRef<(() => void) | null>(null);
+  const voiceRequested = useRef(false);
+  const awaitingServer = useRef(false);
+  const silenceCount = useRef(0);
+  const sarvam = status?.sarvam.status === 'configured';
+  const isActive = Boolean(call && call.stage !== 'ended');
+  const micReady = voiceSupported(Boolean(sarvam && call?.stage === 'questions'));
+
+  useEffect(() => {
+    if (isActive) return;
+    let active = true;
+    const check = () => api<{ pending: boolean }>('/reminders/incoming')
+      .then((data) => { if (active) setIncoming(data.pending); })
+      .catch(() => {});
+    void check();
+    const timer = window.setInterval(check, 3000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [isActive]);
+
+  useEffect(() => () => {
+    voiceRequested.current = false;
+    capture.current?.abort();
+    playback.current?.();
+  }, []);
+
+  function clearCapture() {
+    capture.current?.abort();
+    capture.current = null;
+    setInterim('');
+    setListening(false);
+  }
+
+  function clearPlayback() {
+    playback.current?.();
+    playback.current = null;
+    setSpeaking(false);
+  }
+
+  function listen(reply: CallReply, force = false, browserOnly = false) {
+    if (reply.stage === 'ended' || (!force && !voiceRequested.current)) return;
+    const useSarvam = !browserOnly && sarvam && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
+    if (!voiceSupported(Boolean(useSarvam))) { if (force) setNotice(t.useInput); return; }
+    setNotice('');
+    setMicError(false);
+    setListening(true);
+    const events = {
+      interim(text: string) {
+        setInterim(reply.stage === 'pin' && text ? '●' : text);
+        if (!text) { capture.current = null; setListening(false); }
+      },
+      result(text: string, confidence?: number) {
+        capture.current = null;
+        silenceCount.current = 0;
+        void send('speech', text, confidence);
+      },
+      silence() {
+        capture.current = null;
+        silenceCount.current++;
+        if (silenceCount.current >= 2) voiceRequested.current = false;
+        void send('silence');
+      },
+      error(reason: VoiceFailure) {
+        capture.current = null;
+        setListening(false);
+        setInterim('');
+        if (useSarvam && voiceSupported(false)) { listen(reply, true, true); return; }
+        voiceRequested.current = false;
+        setMicError(true);
+        setNotice(reason === 'permission' ? t.micPermission : reason === 'device' ? `${t.speechOff}. ${t.useInput}` : t.voiceFailed);
+      },
+    };
+    try {
+      capture.current = useSarvam ? listenSarvam(events, reply.sessionId) : listenBrowser(events);
+    } catch {
+      events.error('service');
+    }
+  }
+
+  function play(reply: CallReply) {
+    clearPlayback();
+    if (muted || !reply.text) {
+      listen(reply);
+      return;
+    }
+    setSpeaking(true);
+    playback.current = speak(reply.text, () => {
+      playback.current = null;
+      setSpeaking(false);
+      listen(reply);
+    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined);
+  }
+
+  function showReply(reply: CallReply, userTurn?: Turn) {
+    current.current = reply;
+    setCall(reply);
+    setKeypadPin('');
+    const service = { role: 'service' as const, text: reply.text, gloss: reply.gloss };
+    if (reply.stage === 'ended') {
+      voiceRequested.current = false;
+      setCanRepeat(false);
+      setTurns([service]);
+    } else {
+      if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance'].includes(reply.intent ?? ''))) setCanRepeat(true);
+      setTurns((previous) => [...previous, ...(userTurn ? [userTurn] : []), service]);
+    }
+    play(reply);
+  }
+
+  async function start(reminder = false) {
+    if (awaitingServer.current) return;
+    awaitingServer.current = true;
+    clearCapture();
+    clearPlayback();
+    setEntry('');
+    setKeypadPin('');
+    setTurns([]);
+    setNotice('');
+    setPending(true);
+    setCanRepeat(false);
+    silenceCount.current = 0;
+    voiceRequested.current = voiceSupported(false);
+    try {
+      const reply = await api<CallReply>('/call/start', { method: 'POST', body: JSON.stringify({ reminder }) });
+      setIncoming(false);
+      awaitingServer.current = false;
+      setPending(false);
+      showReply(reply);
+    } catch {
+      setNotice(t.error);
+    } finally {
+      awaitingServer.current = false;
+      setPending(false);
+    }
+  }
+
+  async function send(kind: InputKind, value?: string, confidence?: number) {
+    const previous = current.current;
+    if (!previous || previous.stage === 'ended' || awaitingServer.current) return;
+    awaitingServer.current = true;
+    clearCapture();
+    clearPlayback();
+    setEntry('');
+    setKeypadPin('');
+    if (kind !== 'silence') silenceCount.current = 0;
+    if (kind === 'text' || kind === 'key' || kind === 'end') voiceRequested.current = false;
+    setNotice('');
+    setPending(true);
+    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '9': 'repeat', '0': 'callback' };
+    const text = previous.stage === 'pin' ? t.privateEntered : kind === 'key' && previous.stage === 'questions' && value && keypadIntent[value]
+      ? intentLabel(keypadIntent[value], language) : value;
+    const userTurn = text && kind !== 'silence' && kind !== 'end' ? { role: 'user' as const, text } : undefined;
+    try {
+      const reply = await api<CallReply>('/call/input', {
+        method: 'POST', body: JSON.stringify({ sessionId: previous.sessionId, value, kind, confidence }),
+      });
+      awaitingServer.current = false;
+      setPending(false);
+      showReply(reply, userTurn);
+    } catch (error) {
+      if (error instanceof ApiError && [401, 404, 410].includes(error.status)) {
+        current.current = null;
+        setCall(null);
+        setTurns([]);
+        setCanRepeat(false);
+      }
+      setNotice(t.error);
+    } finally {
+      awaitingServer.current = false;
+      setPending(false);
+    }
+  }
+
+  function pressMic() {
+    const active = current.current;
+    if (!active || active.stage === 'ended') { void start(); return; }
+    if (capture.current) {
+      voiceRequested.current = false;
+      capture.current.finish();
+      return;
+    }
+    clearPlayback();
+    silenceCount.current = 0;
+    voiceRequested.current = true;
+    listen(active, true);
+  }
+
+  function pressKey(key: string) {
+    if (awaitingServer.current) return;
+    if (key === '#') { void send('end'); return; }
+    if (current.current?.stage !== 'pin') { void send('key', key); return; }
+    clearCapture();
+    voiceRequested.current = false;
+    if (key === '*') { setKeypadPin((value) => value.slice(0, -1)); return; }
+    const buffered = keypadPin + key;
+    if (buffered.length === 4) void send('key', buffered);
+    else setKeypadPin(buffered);
+  }
+
+  function toggleMute() {
+    setMuted(!muted);
+    window.sessionStorage.setItem('tareekh-muted', muted ? '0' : '1');
+    if (!muted && playback.current) {
+      clearPlayback();
+      if (current.current) listen(current.current);
+    }
+  }
+
+  function typeEntry(value: string) {
+    if (capture.current || playback.current) {
+      voiceRequested.current = false;
+      clearCapture();
+      clearPlayback();
+    }
+    setEntry(value);
+  }
+
+  return (
+    <main className="site-shell simulator-shell" id="main-content" data-active={isActive}>
+      <section className="simulator-intro">
+        <div>
+          <span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />{t.synthetic}</span>
+          <h1>{t.title}</h1>
+          <p>{t.subtitle}</p>
+        </div>
+        <div className="demo-controls">
+          <div className="demo-pin"><Icon name="lock" size={15} /><span>{t.demoPin}</span><code>1234</code></div>
+          <details className="demo-scenarios">
+            <summary>{t.scenarios}<Icon name="chevron" size={14} /></summary>
+            <dl>
+              <div><dt>{t.stale}</dt><dd><code>6789</code></dd></div>
+              <div><dt>{t.conflict}</dt><dd><code>4567</code></dd></div>
+              <div><dt>{t.corrected}</dt><dd><code>5678</code></dd></div>
+            </dl>
+          </details>
+        </div>
+      </section>
+
+      {incoming && !isActive && <div className="incoming-call" role="status" data-testid="incoming-reminder">
+        <span><Icon name="phone" size={19} /><strong>{t.incoming}</strong></span>
+        <button className="button primary-button" disabled={pending} type="button" data-testid="answer-reminder" onClick={() => void start(true)}>{t.answerCall}</button>
+      </div>}
+      {notice && <div className="notice" role="status"><Icon name="info" size={18} />{notice}</div>}
+
+      <div className="simulator-grid">
+        <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}
+          listening={listening} speaking={speaking} muted={muted} onMic={pressMic} onMute={toggleMute}
+          onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')} />
+        <div className="call-evidence">
+          <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}
+            repeat={canRepeat} onEntry={typeEntry} onSubmit={(value) => void send('text', value)} onPick={(number) => void send('key', String(number))} onRepeat={() => void send('key', '9')} />
+          <SourcePanel labels={t} language={language} source={call?.source} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance'].includes(call.intent ?? ''))} />
+        </div>
+      </div>
+      <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />
+      <p className="privacy-note"><Icon name="shield" size={18} />{t.privacy}</p>
+    </main>
+  );
+}

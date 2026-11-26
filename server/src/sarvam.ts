@@ -1,0 +1,41 @@
+const api = 'https://api.sarvam.ai';
+const key = () => process.env.SARVAM_API_KEY?.trim();
+
+export function sarvamStatus() {
+  return { status: key() ? 'configured' as const : 'key not set' as const };
+}
+
+async function request(path: string, body: FormData | string) {
+  const secret = key();
+  if (!secret) throw new Error('Speech provider key not set');
+  const response = await fetch(api + path, {
+    method: 'POST',
+    headers: { 'api-subscription-key': secret, ...(typeof body === 'string' && { 'Content-Type': 'application/json' }) },
+    body,
+    signal: AbortSignal.timeout(8500),
+  });
+  if (!response.ok) throw new Error('Speech provider unavailable');
+  return response.json();
+}
+
+export async function transcribe(audio: Buffer, mime: string) {
+  const form = new FormData();
+  const extension = mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : mime.includes('mp4') ? 'mp4' : 'webm';
+  form.set('file', new Blob([new Uint8Array(audio)], { type: mime }), 'utterance.' + extension);
+  form.set('language_code', 'hi-IN');
+  form.set('model', 'saaras:v4');
+  form.set('mode', 'transcribe');
+  const result = await request('/speech-to-text', form) as { transcript?: unknown };
+  if (typeof result.transcript !== 'string') throw new Error('Speech provider returned an invalid transcript');
+  return { text: result.transcript.trim() };
+}
+
+export async function synthesize(text: string) {
+  const result = await request('/text-to-speech', JSON.stringify({
+    text, language_code: 'hi-IN', model: 'bulbul:v3', speaker: 'kavya', pace: 0.9,
+  })) as { audios?: unknown };
+  if (!Array.isArray(result.audios) || typeof result.audios[0] !== 'string') {
+    throw new Error('Speech provider returned invalid audio');
+  }
+  return Buffer.from(result.audios[0], 'base64');
+}

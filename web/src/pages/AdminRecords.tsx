@@ -1,0 +1,172 @@
+import { useState, type FormEvent } from 'react';
+import { formatDate } from '../api';
+import { Icon } from '../components/Icon';
+import { factNames, futureDate, reviewExpiry, roleNames, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
+
+export function StatusBadge({ status }: { status: string }) {
+  return <span className={`admin-badge ${status.replaceAll(' ', '-')}`}>{status}</span>;
+}
+
+function factPreview(fact: Fact) {
+  if (fact.value.none) return 'The reviewed order contains no explicit direction.';
+  if (fact.kind === 'next_date') return formatDate(String(fact.value.date));
+  if (fact.kind === 'attendance') return 'Personal attendance explicitly required.';
+  if (fact.kind === 'document') return `${fact.value.certified ? 'Certified copy · ' : ''}${String(fact.value.gloss || fact.value.name || '')} · ${fact.value.action}`;
+  return String(fact.value.gloss || fact.value.text || '');
+}
+
+function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutation; busy: boolean }) {
+  const [kind, setKind] = useState<FactKind>('next_date');
+  const [none, setNone] = useState(false);
+  const supportsNone = kind === 'document' || kind === 'attendance';
+  const requireRole = supportsNone && !none;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const value = kind === 'next_date' ? { date: fields.get('date') } : kind === 'direction' ? { text: fields.get('text'), gloss: fields.get('gloss') } :
+      none ? { none: true } : kind === 'attendance' ? { personal: true } : {
+        name: fields.get('name'), gloss: fields.get('gloss'), certified: fields.has('certified'), action: fields.get('action'),
+      };
+    if (await mutate(`/orders/${order.id}/facts`, 'POST', {
+      kind, role: none ? null : fields.get('role') || null, value, supportingText: fields.get('supportingText') || undefined,
+    }, 'Fact added for review. Approve the order to release it.')) {
+      form.reset();
+      setNone(false);
+    }
+  }
+
+  return (
+    <form className="admin-form fact-form" onSubmit={(event) => void submit(event)} data-testid="fact-form">
+      <h4>Extract a fact</h4>
+      <div className="form-grid">
+        <label>Fact type<select value={kind} data-testid="fact-kind" onChange={(event) => { setKind(event.target.value as FactKind); setNone(false); }}>
+          {Object.entries(factNames).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
+        </select></label>
+        {kind !== 'next_date' && !none && <label>Applies to<select name="role" required={requireRole} defaultValue="" data-testid="fact-role">
+          <option value="">{requireRole ? 'Choose a party' : 'Neither party named / general'}</option><option value="plaintiff">Plaintiff</option><option value="defendant">Defendant</option>
+        </select></label>}
+        {kind === 'next_date' && <label>Hearing date<input required type="date" name="date" data-testid="fact-date" /></label>}
+        {kind === 'direction' && <>
+          <label className="full-width">Simple Hindi<textarea name="text" lang="hi" required maxLength={500} rows={2} placeholder="प्रतिवादी के वकील उपस्थित नहीं थे।" /></label>
+          <label className="full-width">Roman-script gloss<input required name="gloss" maxLength={500} placeholder="Prativaadi ke vakil upasthit nahi the." /></label>
+        </>}
+        {supportsNone && <label className="check-field full-width"><input checked={none} type="checkbox" data-testid="fact-none" onChange={(event) => setNone(event.target.checked)} /> No explicit {kind === 'document' ? 'document' : 'attendance'} direction in this order</label>}
+        {kind === 'document' && !none && <>
+          <label>Document name in Hindi<input required maxLength={150} name="name" lang="hi" placeholder="खतौनी की नकल" /></label>
+          <label>Roman-script gloss<input required maxLength={150} name="gloss" placeholder="khatauni ki nakal" /></label>
+          <label>Action<select name="action"><option value="file">File in court</option><option value="bring">Bring to hearing</option></select></label>
+          <label className="check-field"><input type="checkbox" name="certified" /> Certified copy required</label>
+        </>}
+        {kind === 'attendance' && !none && <p className="field-help full-width">The selected party is explicitly required to appear in person.</p>}
+        <label className="full-width">Supporting words (optional)<textarea name="supportingText" rows={2} maxLength={8000} placeholder="Quote the order exactly, or leave blank to cite it in full." /></label>
+      </div>
+      <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-fact"><Icon name="plus" size={17} />Add pending fact</button>
+    </form>
+  );
+}
+
+export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: AdminMutation; busy: boolean }) {
+  const [chosenCase, setChosenCase] = useState(data.cases[0]?.id);
+  const [chosenOrder, setChosenOrder] = useState<number>();
+  const current = data.cases.find((item) => item.id === chosenCase);
+  if (!current) return <div className="card admin-card"><p>No synthetic cases found.</p></div>;
+  const orders = data.orders.filter((order) => order.caseId === current.id).sort((a, b) => b.id - a.id);
+  const order = orders.find(({ id }) => id === chosenOrder) ?? orders[0];
+  const facts = data.facts.filter((fact) => fact.caseId === current.id);
+  const hearingDates = facts.filter((fact) => fact.kind === 'next_date' && fact.status === 'approved' && !fact.supersededAt);
+  const pendingFacts = facts.filter((fact) => fact.sourceOrderId === order?.id && fact.status === 'pending');
+
+  async function addOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    if (await mutate('/orders', 'POST', { caseId: current!.id, orderDate: fields.get('orderDate'), rawText: fields.get('rawText') }, 'Order saved for review. Add facts before approving.')) {
+      form.reset();
+      setChosenOrder(undefined);
+    }
+  }
+
+  function correctDate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void mutate(`/cases/${current!.id}/date`, 'POST', {
+      hearingDate: fields.get('hearingDate'), reviewer: fields.get('reviewer'),
+      expiresAt: reviewExpiry(String(fields.get('expiresAt'))), reason: fields.get('reason'),
+    }, 'Date correction saved. Obsolete reminders were cancelled and eligible reminders were rescheduled.');
+  }
+
+  function approveOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    void mutate(`/orders/${order.id}/approve`, 'POST', {
+      reviewer: fields.get('reviewer'), expiresAt: reviewExpiry(String(fields.get('expiresAt'))),
+    }, 'Order and reviewed facts approved.');
+  }
+
+  return (
+    <div className="admin-stack">
+      <section className="card admin-card case-select-card" aria-labelledby="case-selector-title">
+        <div><h2 id="case-selector-title">Case records</h2><p>{current.court} · {current.parties}</p></div>
+        <label htmlFor="admin-case-select">Case number</label>
+        <select id="admin-case-select" data-testid="admin-case-select" value={current.id}
+          onChange={(event) => { setChosenCase(Number(event.target.value)); setChosenOrder(undefined); }}>
+          {data.cases.map(({ id, caseNo }) => <option value={id} key={id}>{caseNo}</option>)}
+        </select>
+      </section>
+
+      <div className="admin-two-columns records-grid">
+        <section className="card admin-card" aria-labelledby="correction-heading">
+          <div className="admin-card-heading"><span className="heading-icon"><Icon name="calendar" /></span><div><h2 id="correction-heading">Correct a hearing date</h2><p>Save a verified correction and update pending reminders.</p></div></div>
+          {!!hearingDates.length && <p className="current-date-label">Approved hearing {hearingDates.length === 1 ? 'date' : 'dates'} <strong>{hearingDates.map(factPreview).join(' · ')}</strong></p>}
+          <form className="admin-form" key={current.id} onSubmit={correctDate}>
+            <div className="form-grid">
+              <label>New hearing date<input required name="hearingDate" type="date" data-testid="correction-date" /></label>
+              <label>Review expires<input required name="expiresAt" type="date" defaultValue={futureDate(data.clock)} data-testid="correction-expiry" /></label>
+              <label className="full-width">Reviewer<input required name="reviewer" maxLength={100} placeholder="Volunteer name" data-testid="correction-reviewer" /></label>
+              <label className="full-width">Correction and source<textarea required name="reason" rows={3} maxLength={1000} placeholder="What was checked to confirm this date?" data-testid="correction-reason" /></label>
+            </div>
+            <button className="button primary-button" disabled={busy} type="submit" data-testid="correct-date">Save verified correction</button>
+          </form>
+        </section>
+
+        <section className="card admin-card" aria-labelledby="new-order-heading">
+          <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="document" /></span><div><h2 id="new-order-heading">Add a court order</h2><p>Paste the source text before writing facts.</p></div></div>
+          <form key={current.id} className="admin-form" onSubmit={(event) => void addOrder(event)}>
+            <label>Order date<input required name="orderDate" type="date" data-testid="order-date" /></label>
+            <label>Order text<textarea required name="rawText" rows={5} maxLength={8000} placeholder="Paste the court order verbatim." data-testid="order-text" /></label>
+            <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-order"><Icon name="plus" size={17} />Save order for review</button>
+          </form>
+        </section>
+      </div>
+
+      <section className="card admin-card" aria-labelledby="review-heading">
+        <div className="admin-card-heading"><span className="heading-icon"><Icon name="shield" /></span><div><h2 id="review-heading">Review order and facts</h2><p>Confirm what the order says and preserve the party it names.</p></div></div>
+        {!order ? <p className="admin-empty">No order is available for this case. Add the source above to start a review.</p> : <div className="admin-stack">
+          <label className="order-selector">Order<select value={order.id} onChange={(event) => setChosenOrder(Number(event.target.value))} data-testid="review-order">
+            {orders.map((item) => <option key={item.id} value={item.id}>{formatDate(item.orderDate)} · {item.verified ? 'Reviewed' : 'Draft'} · Order {item.id}</option>)}
+          </select></label>
+          <blockquote className="order-quotation">{order.rawText}</blockquote>
+          <div className="review-status"><StatusBadge status={order.verified ? 'reviewed' : 'pending'} />{order.verified && <span>{order.reviewer} · {formatDate(order.verifiedAt ?? '', 'en', true)} IST</span>}</div>
+          {!order.verified && <div className="admin-two-columns review-grid">
+            <FactEditor key={`facts-${order.id}`} order={order} busy={busy} mutate={mutate} />
+            <form className="admin-form fact-form" key={`approval-${order.id}`} onSubmit={approveOrder}>
+              <h4>Approve order and facts</h4>
+              <p className="field-help">{pendingFacts.length} pending {pendingFacts.length === 1 ? 'fact' : 'facts'} for this order.</p>
+              <label>Reviewer<input name="reviewer" required placeholder="Volunteer name" maxLength={100} data-testid="approve-reviewer" /></label>
+              <label>Review expires<input name="expiresAt" required type="date" defaultValue={futureDate(data.clock)} data-testid="approve-expiry" /></label>
+              <button className="button primary-button" disabled={busy || !pendingFacts.length} data-testid="approve-order" type="submit">Approve reviewed facts</button>
+            </form>
+          </div>}
+        </div>}
+        {!!facts.length && <div className="table-scroll">
+          <table className="admin-table" aria-label="Case facts">
+            <thead><tr><th>Fact</th><th>Value</th><th>Party</th><th>Status</th></tr></thead>
+            <tbody>{facts.map((fact) => <tr key={fact.id}><th scope="row">{factNames[fact.kind]}</th><td>{factPreview(fact)}</td><td>{fact.role ? roleNames[fact.role] : '—'}</td><td><StatusBadge status={fact.supersededAt ? 'superseded' : fact.status} /></td></tr>)}</tbody>
+          </table>
+        </div>}
+      </section>
+    </div>
+  );
+}

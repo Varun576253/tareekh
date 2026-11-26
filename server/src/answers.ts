@@ -1,0 +1,286 @@
+import type { Db, FactKind, PartyRole, Role } from './db.js';
+import { nowIso } from './db.js';
+import { dateMentioned, describeDate, indiaDate, parseDate } from './dates.js';
+import type { AnswerIntent } from './intents.js';
+
+export type { AnswerIntent } from './intents.js';
+
+export type Source = {
+  kind: 'order' | 'metadata';
+  date: string;
+  text: string;
+  reviewer: string;
+  verifiedAt: string;
+  expiresAt: string;
+  supportingText?: string;
+};
+type Failure = 'missing' | 'stale' | 'conflict' | 'restricted';
+export type Answer = {
+  text: string;
+  gloss: string;
+  answered: boolean;
+  source?: Source;
+  reason?: Failure;
+};
+
+type OrderRow = {
+  id: number;
+  case_id: number;
+  order_date: string;
+  raw_text: string;
+  verified: number;
+  reviewer: string | null;
+  verified_at: string | null;
+  review_expires_at: string | null;
+};
+
+type FactRow = {
+  id: number;
+  kind: FactKind;
+  value_json: string;
+  party_role: PartyRole | null;
+  supporting_text: string;
+  source_order_id: number | null;
+  source_metadata_id: number | null;
+  status: 'approved' | 'pending' | 'conflict';
+  verified_at: string | null;
+  expires_at: string | null;
+  source_case_id: number | null;
+  source_date: string | null;
+  source_text: string | null;
+  source_reviewed: number | null;
+  source_reviewer: string | null;
+  source_verified_at: string | null;
+  source_expires_at: string | null;
+};
+
+const factsQuery = '\n'
+  + 'SELECT f.*, COALESCE(o.case_id,m.case_id) AS source_case_id, COALESCE(o.order_date,m.record_date) AS source_date,\n'
+  + '  COALESCE(o.raw_text,m.raw_text) AS source_text, COALESCE(o.verified,m.verified) AS source_reviewed,\n'
+  + '  COALESCE(o.reviewer,m.reviewer) AS source_reviewer, COALESCE(o.verified_at,m.verified_at) AS source_verified_at,\n'
+  + '  COALESCE(o.review_expires_at,m.review_expires_at) AS source_expires_at\n'
+  + 'FROM facts f LEFT JOIN orders o ON f.source_order_id = o.id LEFT JOIN case_metadata m ON f.source_metadata_id = m.id\n'
+  + 'WHERE f.case_id = ? AND f.kind = ? AND f.superseded_at IS NULL\n';
+
+function readFacts(db: Db, caseId: number, kind: FactKind, orderId?: number): FactRow[] {
+  const query = factsQuery + (orderId === undefined ? '' : 'AND f.source_order_id = ? ') + 'ORDER BY f.id';
+  return db.prepare(query).all(...(orderId === undefined ? [caseId, kind] : [caseId, kind, orderId])) as FactRow[];
+}
+
+function valueOf(fact: FactRow): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(fact.value_json);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function reviewStatus(
+  checked: string | null, expiry: string | null, now: string,
+): 'current' | 'stale' | 'missing' {
+  const checkedAt = Date.parse(checked ?? '');
+  const expiresAt = Date.parse(expiry ?? '');
+  const currentAt = Date.parse(now);
+  if (!Number.isFinite(checkedAt) || !Number.isFinite(expiresAt) || !Number.isFinite(currentAt)
+    || checkedAt > currentAt || expiresAt <= checkedAt) return 'missing';
+  return expiresAt > currentAt ? 'current' : 'stale';
+}
+
+function validateFacts(facts: FactRow[], caseId: number, now: string): Failure | null {
+  if (facts.some((fact) => fact.status === 'conflict')) return 'conflict';
+  if (!facts.length) return 'missing';
+  let stale = false;
+  for (const fact of facts) {
+    if (fact.status !== 'approved' || fact.source_case_id !== caseId || fact.source_reviewed !== 1
+      || !fact.source_date || parseDate(fact.source_date) !== fact.source_date
+      || fact.source_date > indiaDate(now) || !fact.source_text?.trim() || !fact.source_reviewer?.trim()) return 'missing';
+    const factReview = reviewStatus(fact.verified_at, fact.expires_at, now);
+    const sourceReview = reviewStatus(fact.source_verified_at, fact.source_expires_at, now);
+    if (factReview === 'missing' || sourceReview === 'missing') return 'missing';
+    stale ||= factReview === 'stale' || sourceReview === 'stale';
+  }
+  return stale ? 'stale' : null;
+}
+
+function sourceFromFact(fact: FactRow): Source {
+  return {
+    kind: fact.source_order_id !== null ? 'order' : 'metadata',
+    date: fact.source_date!,
+    text: fact.source_text!,
+    reviewer: fact.source_reviewer!,
+    verifiedAt: fact.verified_at!,
+    expiresAt: Date.parse(fact.expires_at!) < Date.parse(fact.source_expires_at!) ? fact.expires_at! : fact.source_expires_at!,
+    ...(fact.supporting_text ? { supportingText: fact.supporting_text } : {}),
+  };
+}
+
+type VerifiedDate = { ok: true; date: string; source: Source } | { ok: false; reason: Failure };
+
+export function getVerifiedNextDate(db: Db, caseId: number, now = nowIso(db)): VerifiedDate {
+  const latestOrder = db.prepare('SELECT id,order_date FROM orders WHERE case_id = ? ORDER BY order_date DESC,id DESC LIMIT 1')
+    .get(caseId) as Pick<OrderRow, 'id' | 'order_date'> | undefined;
+  const facts = readFacts(db, caseId, 'next_date').filter((fact) =>
+    !latestOrder || fact.source_order_id === latestOrder.id
+    || (fact.source_metadata_id !== null && fact.source_date !== null && fact.source_date >= latestOrder.order_date),
+  );
+  const failure = validateFacts(facts, caseId, now);
+  if (failure) return { ok: false, reason: failure };
+  const dates = facts.map((fact) => {
+    const value = valueOf(fact).date;
+    const evidence = fact.supporting_text || fact.source_text!;
+    return typeof value === 'string' && parseDate(value) === value
+      && fact.source_text!.includes(evidence) && dateMentioned(evidence, value) ? value : null;
+  });
+  if (new Set(dates.filter(Boolean)).size > 1) return { ok: false, reason: 'conflict' };
+  if (dates.some((date) => !date) || dates[0]! < indiaDate(now)) return { ok: false, reason: 'missing' };
+  const newest = facts.sort((a, b) => Date.parse(b.verified_at!) - Date.parse(a.verified_at!) || b.id - a.id)[0];
+  return { ok: true, date: dates[0]!, source: sourceFromFact(newest) };
+}
+
+const failures: Record<Failure, [string, string]> = {
+  missing: [
+    'इस सवाल का जवाब जाँचे हुए रिकॉर्ड में अभी नहीं मिला। स्वयंसेवक से बात करने के लिए शून्य दबाइए या कॉलबैक बोलिए।',
+    'Is sawaal ka jawaab jaanche hue record mein abhi nahi mila. Swayamsevak se baat karne ke liye zero dabaiye ya callback boliye.',
+  ],
+  stale: [
+    'रिकॉर्ड पुराना है। दोबारा जाँच के बाद ही जानकारी दी जा सकती है। स्वयंसेवक से बात करने के लिए शून्य दबाइए या कॉलबैक बोलिए।',
+    'Record purana hai. Dobara jaanch ke baad hi jaankari di ja sakti hai. Swayamsevak se baat karne ke liye zero dabaiye ya callback boliye.',
+  ],
+  conflict: [
+    'रिकॉर्ड में अलग-अलग जानकारी है। स्वयंसेवक से जाँच करवाने के लिए शून्य दबाइए या कॉलबैक बोलिए।',
+    'Record mein alag-alag jaankari hai. Swayamsevak se jaanch karwane ke liye zero dabaiye ya callback boliye.',
+  ],
+  restricted: [
+    'इस नंबर पर सिर्फ़ अगली तारीख बताने की अनुमति है। मदद के लिए शून्य दबाइए या कॉलबैक बोलिए।',
+    'Is number par sirf agli tareekh batane ki anumati hai. Madad ke liye zero dabaiye ya callback boliye.',
+  ],
+};
+
+function unavailable(reason: Failure): Answer {
+  const [text, gloss] = failures[reason];
+  return { text, gloss, answered: false, reason };
+}
+
+function dateAnswer(date: string, source: Source, restricted: boolean): Answer {
+  const hearing = describeDate(date);
+  const checked = describeDate(indiaDate(source.verifiedAt));
+  const sourceDate = describeDate(source.date);
+  const origin = source.kind === 'order' ? 'आदेश' : 'केस रिकॉर्ड';
+  const originGloss = source.kind === 'order' ? 'aadesh' : 'case record';
+  return {
+    answered: true,
+    text: 'अगली तारीख ' + hearing.hindi + ', ' + hearing.weekdayHindi + ' है। यह ' + sourceDate.hindi
+      + ' के ' + origin + ' में है। इसे ' + checked.hindi + ' को जाँचा गया।',
+    gloss: 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' hai. Yeh ' + sourceDate.latin
+      + ' ke ' + originGloss + ' mein hai. Ise ' + checked.latin + ' ko jaancha gaya.',
+    source: restricted ? { ...source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : source,
+  };
+}
+
+type SpokenLine = { text: string; gloss: string };
+
+function partyLabel(party: PartyRole | null, role: Role): SpokenLine {
+  if (party === role) return { text: 'आपको', gloss: 'Aapko' };
+  if (party === 'plaintiff') return { text: 'वादी को', gloss: 'Vaadi ko' };
+  if (party === 'defendant') return { text: 'प्रतिवादी को', gloss: 'Prativaadi ko' };
+  return { text: '', gloss: '' };
+}
+
+function documentLine(fact: FactRow, role: Role): SpokenLine | null {
+  const value = valueOf(fact);
+  if (!fact.party_role || typeof value.name !== 'string' || !value.name.trim() || typeof value.gloss !== 'string' || !value.gloss.trim()
+    || typeof value.certified !== 'boolean' || (value.action !== 'file' && value.action !== 'bring')) return null;
+  const party = partyLabel(fact.party_role, role);
+  const noun = value.name.trim() + (value.certified ? ' की प्रमाणित प्रति' : '');
+  const gloss = value.gloss.trim() + (value.certified ? ' ki pramanit prati' : '');
+  const action = value.action === 'file' ? 'दाखिल करनी है' : 'लानी है';
+  const actionGloss = value.action === 'file' ? 'daakhil karni hai' : 'laani hai';
+  return { text: party.text + ' ' + noun + ' ' + action + '।', gloss: party.gloss + ' ' + gloss + ' ' + actionGloss + '.' };
+}
+
+function attendanceLine(fact: FactRow, role: Role): SpokenLine | null {
+  if (!fact.party_role || valueOf(fact).personal !== true) return null;
+  const party = partyLabel(fact.party_role, role);
+  return {
+    text: 'आदेश के मुताबिक ' + party.text + ' खुद हाज़िर होना है।',
+    gloss: 'Aadesh ke mutabik ' + party.gloss.toLowerCase() + ' khud haazir hona hai.',
+  };
+}
+
+function directionLine(fact: FactRow, role: Role): SpokenLine | null {
+  const value = valueOf(fact);
+  if (typeof value.text !== 'string' || !value.text.trim() || typeof value.gloss !== 'string' || !value.gloss.trim()) return null;
+  if (fact.party_role !== role && (/आप(?:को|का|की|के|से|\s|$)/u.test(value.text) || /\b(?:you|your|aap\w*)\b/i.test(value.gloss))) {
+    return null;
+  }
+  return { text: value.text.trim(), gloss: value.gloss.trim() };
+}
+
+const noDocument: SpokenLine = {
+  text: 'इस रिकॉर्ड में किसी कागज़ का ज़िक्र नहीं है।',
+  gloss: 'Is record mein kisi kagaz ka zikr nahi hai.',
+};
+const noAttendance: SpokenLine = {
+  text: 'इस आदेश में आपके खुद हाज़िर होने के बारे में कुछ नहीं लिखा। वकील से पुष्टि करें।',
+  gloss: 'Is order mein aapke khud hazir hone ke baare mein kuch nahi likha. Vakil se pushti karein.',
+};
+
+export function buildAnswer(db: Db, options: {
+  caseId: number; role: Role; intent: AnswerIntent; now?: string; scope?: 'full' | 'next_date';
+}): Answer {
+  const { caseId, role, intent, now = nowIso(db), scope = 'full' } = options;
+  if (scope === 'next_date' && intent !== 'next_date') return unavailable('restricted');
+  if (intent === 'next_date') {
+    const next = getVerifiedNextDate(db, caseId, now);
+    return next.ok ? dateAnswer(next.date, next.source, scope === 'next_date') : unavailable(next.reason);
+  }
+
+  const latest = db.prepare('SELECT * FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
+    .get(caseId) as OrderRow | undefined;
+  if (!latest) return unavailable('missing');
+  const kind: FactKind = intent === 'documents' ? 'document' : intent === 'last_order' ? 'direction' : 'attendance';
+  const facts = readFacts(db, caseId, kind, latest.id);
+  const failure = validateFacts(facts, caseId, now);
+  if (failure) return unavailable(failure);
+  const source = sourceFromFact(facts[0]);
+  const date = describeDate(source.date);
+  let lines: (SpokenLine | null)[];
+  if (intent === 'last_order') {
+    lines = [{ text: date.hindi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.' }];
+    lines.push(...facts.map((fact) => directionLine(fact, role)));
+    for (const relatedKind of ['document', 'attendance'] as const) {
+      const related = readFacts(db, caseId, relatedKind, latest.id);
+      if (!validateFacts(related, caseId, now) && related.every((fact) => valueOf(fact).none !== true)) {
+        const reviewedLines = related.map((fact) => relatedKind === 'document' ? documentLine(fact, role) : attendanceLine(fact, role));
+        if (reviewedLines.every(Boolean)) lines.push(...reviewedLines);
+      }
+    }
+    const nextDate = getVerifiedNextDate(db, caseId, now);
+    if (nextDate.ok && readFacts(db, caseId, 'next_date', latest.id).some((fact) => valueOf(fact).date === nextDate.date)) {
+      const hearing = describeDate(nextDate.date);
+      lines.push({
+        text: 'आदेश में अगली तारीख ' + hearing.hindi + ' दर्ज है।',
+        gloss: 'Aadesh mein agli tareekh ' + hearing.latin + ' darj hai.',
+      });
+    }
+  } else {
+    const absent = facts.filter((fact) => valueOf(fact).none === true && fact.party_role === null);
+    if (absent.length && absent.length !== facts.length) return unavailable('conflict');
+    if (absent.length) {
+      lines = [intent === 'documents' ? noDocument : noAttendance];
+    } else if (intent === 'documents') {
+      lines = facts.map((fact) => documentLine(fact, role));
+    } else {
+      lines = facts.map((fact) => attendanceLine(fact, role));
+      if (role !== 'family_helper' && !facts.some((fact) => fact.party_role === role)) lines.push(noAttendance);
+    }
+  }
+  if (lines.some((line) => !line)) return unavailable('missing');
+  return {
+    text: lines.map((line) => line!.text).join(' '),
+    gloss: lines.map((line) => line!.gloss).join(' '),
+    answered: true,
+    source,
+  };
+}

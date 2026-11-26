@@ -1,0 +1,83 @@
+export type Role = 'plaintiff' | 'defendant' | 'family_helper';
+export type FactKind = 'next_date' | 'direction' | 'document' | 'attendance';
+
+export interface AdminCase {
+  id: number;
+  caseNo: string;
+  court: string;
+  parties: string;
+}
+
+export interface AdminCaller {
+  id: number;
+  name: string;
+  phoneMasked: string;
+  sharedPhone: boolean;
+  consentSpoken: boolean;
+  consentReminders: boolean;
+  consentAlternative: boolean;
+  links: { caseId: number; role: Role }[];
+}
+
+export interface Order {
+  id: number;
+  caseId: number;
+  orderDate: string;
+  rawText: string;
+  verified: boolean;
+  reviewer?: string;
+  verifiedAt?: string;
+  expiresAt?: string;
+}
+
+export interface Fact {
+  id: number;
+  caseId: number;
+  sourceOrderId?: number;
+  kind: FactKind;
+  value: Record<string, string | boolean>;
+  role?: Role;
+  status: 'approved' | 'pending' | 'conflict';
+  supersededAt?: string;
+}
+
+export interface Reminder {
+  id: number;
+  callerId: number;
+  callerName: string;
+  caseId: number;
+  caseNo: string;
+  hearingDate: string;
+  scheduledFor: string;
+  status: 'scheduled' | 'sent' | 'cancelled';
+}
+
+export interface Callback {
+  id: number;
+  callerId?: number;
+  callerName?: string;
+  caseId?: number;
+  caseNo?: string;
+  reason: string;
+  createdAt: string;
+  status: 'open' | 'resolved';
+}
+
+export interface AdminData {
+  clock: string;
+  cases: AdminCase[];
+  callers: AdminCaller[];
+  orders: Order[];
+  facts: Fact[];
+  reminders: Reminder[];
+  callbacks: Callback[];
+  telephony: { status: string };
+}
+
+export type AdminMutation = (path: string, method: string, body: object | undefined, success: string | ((data: { triggered?: number }) => string)) => Promise<boolean>;
+
+export const factNames: Record<FactKind, string> = { next_date: 'Hearing date', direction: 'Previous order summary', document: 'Document direction', attendance: 'Personal attendance' };
+export const roleNames: Record<Role, string> = { plaintiff: 'Plaintiff', defendant: 'Defendant', family_helper: 'Authorised family helper' };
+
+export const reviewExpiry = (date: string) => new Date(`${date}T23:59:59+05:30`).toISOString();
+export const futureDate = (clock: string) => new Date(new Date(clock).valueOf() + 14 * 86400000).toISOString().slice(0, 10);
