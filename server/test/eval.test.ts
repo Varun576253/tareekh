@@ -70,7 +70,7 @@ it('checks 30 reviewed question and record pairs for critical factual errors', (
       '',
       'Collect 20–30 UP district-court order sheets through the [official eCourts portal](https://services.ecourts.gov.in/ecourtindia_v6/casestatus/). Remove names, contact details, addresses, case identifiers and unrelated personal facts. Preserve the language around hearing directions and label each next hearing date independently from the extractor. Use null for orders with no unambiguous future hearing.',
       '',
-      'Run `npm run evaluate -- orders <private-json-file>` on an array of objects with `text` and `hearingDate` (YYYY-MM-DD or null). Record the precision and recall of date suggestions and review document and attendance drafts against the orders. Keep primary documents and case identifiers out of Git.',
+      'Run `npm run evaluate -- orders <private-json-file>` on an array of objects with `text` and `hearingDate` (YYYY-MM-DD or null). Add `attendance` as `plaintiff` or `defendant` and `document` as an object with `role`, `action` (`file` or `bring`), `name` as it appears in the order, and `certified` (true or false). Set a field to null when the order contains no unambiguous directive of that type. Omit optional fields if they were not annotated. The scorer reports separate precision and recall for hearing dates, documents and personal attendance. Keep primary documents and case identifiers out of Git.',
       '',
     ].join('\n'));
     expect(results).toHaveLength(30);

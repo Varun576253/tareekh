@@ -30,6 +30,15 @@ Use the four-digit reference PIN string as `expected` for PIN trials. The grader
 
 Separately, ask five listeners to repeat the date after hearing it once on a real phone. Use the [five-user test sheet](user-test-sheet.md) for the date-and-document task.
 
+## Run Saaras on recordings
+
+Use an 8 kHz mono WAV under 30 seconds for each utterance. In the manifest, replace `hypothesis`, `recognizer`, and `latencyMs` with an `audio` field containing a path relative to the manifest. Set `SARVAM_API_KEY` in the shell and run:
+
+```sh
+npm run evaluate -- speech-audio <private-json-file>
+```
+
+The command submits the clips to Saaras and prints aggregate figures, including the combined Awadhi and Hinglish subset. The recognition request time covers the upload and response. Measure complete turn latency separately from the end of the utterance to the start of the reply audio.
 
 ## Synthetic Sarvam integration check
 
