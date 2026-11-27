@@ -7,23 +7,22 @@ export type OrderDraftSuggestion = {
   direction?: { text: string; gloss: string; quote: string };
 };
 
-const dateTriggerRe = /(?:(?:List|Put\s+up|Fixed|Adjourned|Posted|Next\s+date)\s+(?:on|for|to)\s+|दिनांक\s+)(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2}|[०-९]{1,2}[./-][०-९]{1,2}[./-][०-९]{4})(?:\s*को\s*पेश\s*हो)?\.?/iu;
+const englishDate = /\b(?:List(?:ed)?|Put\s+up|Fixed(?:\s+for\s+(?:PE|DE))?|Adjourned|Posted|Next\s+date)\s+(?:on|for|to)\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2})(?!\d)\.?/giu;
+const hindiDate = /दिनांक\s+([0-9०-९]{1,2}[./-][0-9०-९]{1,2}[./-][0-9०-९]{4}|[0-9०-९]{4}-[0-9०-९]{2}-[0-9०-९]{2})\s*(?:को\s+)?(?:पेश|नियत)\s*(?:हो|है|की\s+जाती\s+है)?/gu;
 
 export function extractOrderDrafts(rawText: string): OrderDraftSuggestion {
   const suggestion: OrderDraftSuggestion = {};
-  const trigger = rawText.match(dateTriggerRe);
-  if (trigger) {
-    const parsed = parseDate(trigger[1]);
-    if (parsed) suggestion.date = { value: parsed, quote: trigger[0] };
-  } else {
-    const anyDate = rawText.match(/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})\b/);
-    if (anyDate) {
-      const parsed = parseDate(anyDate[1]);
-      if (parsed) suggestion.date = { value: parsed, quote: anyDate[0] };
-    }
+  const dates = new Map<string, string>();
+  for (const trigger of [...rawText.matchAll(englishDate), ...rawText.matchAll(hindiDate)]) {
+    const value = parseDate(trigger[1]);
+    if (value) dates.set(value, trigger[0]);
+  }
+  if (dates.size === 1) {
+    const [value, quote] = [...dates][0];
+    suggestion.date = { value, quote };
   }
 
-  const docMatch = rawText.match(/(?:(Plaintiff|Defendant)\s+to\s+(file|bring)\s+(certified\s+copy\s+of\s+)?([A-Za-z][A-Za-z\s-]{1,40})\.?)/i);
+  const docMatch = rawText.match(/\b(Plaintiff|Defendant)\s+(?:is\s+directed\s+to|to|shall)\s+(file|bring)\s+(certified\s+copy\s+of\s+)?([A-Za-z][A-Za-z -]{1,60})(?=[.;\n]|$)/i);
   if (docMatch) {
     const [quote, party, action, certified, doc] = docMatch;
     const cleanDoc = doc.trim();
@@ -46,7 +45,8 @@ export function extractOrderDrafts(rawText: string): OrderDraftSuggestion {
     };
   }
 
-  const firstSentence = rawText.split(/(?<=[.।])\s+/)[0]?.trim();
+  const sentences = rawText.trim().split(/(?<=[.।])\s+|\r?\n/u).filter(Boolean);
+  const firstSentence = sentences[0];
   if (firstSentence) {
     const directionPresets: [RegExp, string, string][] = [
       [/\b(?:PE|plaintiff\s+evidence)\b/i, 'वादी के गवाह व सबूत के लिए तारीख़ लगी है।', 'Vaadi ke gawaah va saboot ke liye tareekh lagi hai.'],
@@ -54,11 +54,11 @@ export function extractOrderDrafts(rawText: string): OrderDraftSuggestion {
       [/\bawaited\b/i, 'अदालत में दस्तावेज़ या रिपोर्ट का इंतज़ार है।', 'Adaalat mein dastaavez ya report ka intezaar hai.'],
       [/\badjourned\b|सुनवाई आगे/u, 'मामले की सुनवाई आगे बढ़ाई गई।', 'Maamle ki sunwai aage badhai gayi.'],
     ];
-    const preset = directionPresets.find(([re]) => re.test(rawText));
+    const preset = directionPresets.find(([re]) => sentences.some((sentence) => re.test(sentence)));
     suggestion.direction = {
       text: preset?.[0] ? preset[1] : '',
       gloss: preset?.[0] ? preset[2] : '',
-      quote: firstSentence,
+      quote: preset ? sentences.find((sentence) => preset[0].test(sentence))! : firstSentence,
     };
   }
 

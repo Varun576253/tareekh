@@ -66,6 +66,12 @@ it('checks 30 reviewed question and record pairs for critical factual errors', (
       '',
       'Reproduce with npm test. Question and answer expectations are in server/test/eval-pairs.json.',
       '',
+      '## Public order-sheet evaluation',
+      '',
+      'Collect 20–30 UP district-court order sheets through the [official eCourts portal](https://services.ecourts.gov.in/ecourtindia_v6/casestatus/). Remove names, contact details, addresses, case identifiers and unrelated personal facts. Preserve the language around hearing directions and label each next hearing date independently from the extractor. Use null for orders with no unambiguous future hearing.',
+      '',
+      'Run `npm run evaluate -- orders <private-json-file>` on an array of objects with `text` and `hearingDate` (YYYY-MM-DD or null). Record the precision and recall of date suggestions and review document and attendance drafts against the orders. Keep primary documents and case identifiers out of Git.',
+      '',
     ].join('\n'));
     expect(results).toHaveLength(30);
     expect(critical.map((item) => ({ question: item.question, errors: item.errors }))).toEqual([]);

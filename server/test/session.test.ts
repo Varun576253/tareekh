@@ -192,5 +192,10 @@ describe('call turns', () => {
     expect(up.direction?.gloss).toContain('Vaadi ke gawaah');
     const hindiOrder = extractOrderDrafts('दिनांक 20.12.2026 को पेश हो।');
     expect(hindiOrder.date?.value).toBe('2026-12-20');
+    expect(extractOrderDrafts('दिनांक 12.11.2026। आदेश सुरक्षित।').date).toBeUndefined();
+    expect(extractOrderDrafts('Put up on 18.12.2026. Adjourned to 21.12.2026.').date).toBeUndefined();
+    const evidence = extractOrderDrafts('Counsel present. Fixed for DE on 21.12.2026.');
+    expect(evidence.date?.value).toBe('2026-12-21');
+    expect(evidence.direction?.quote).toBe('Fixed for DE on 21.12.2026.');
   });
 });

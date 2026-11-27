@@ -11,7 +11,8 @@
     "dev:web": "vite --config web/vite.config.ts",
     "build": "tsc -p server/tsconfig.json && tsc -p web/tsconfig.json && vite build --config web/vite.config.ts",
     "start": "node server/dist/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "evaluate": "tsx server/tools/evaluate.ts"
   },
   "dependencies": {
     "better-sqlite3": "^12.4.1",

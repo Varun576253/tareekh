@@ -1,0 +1,31 @@
+# Phone speech evaluation
+
+Use five consenting speakers and 20 utterances each. Use synthetic PINs and records. Capture the same 8 kHz phone audio for each recognizer. Include PINs, ten core questions and at least four Awadhi phrases per speaker. Add separate native-speaker trials if the Awadhi and Hinglish subset has fewer than 40 utterances.
+
+Record the human transcript, intended action and each recognizer's transcript. Preserve failed recognition as an empty hypothesis. Measure wall-clock time from the end of the utterance to the start of the reply audio. For this benchmark, keep recordings, transcripts and individual results in private storage.
+
+Run the following on adjudicated transcripts for Saaras and the phone provider:
+
+```sh
+npm run evaluate -- speech <private-json-file>
+```
+
+Example row shape with synthetic values:
+
+```json
+[
+  {
+    "speaker": "P01",
+    "language": "Awadhi",
+    "reference": "हमका कब जाय का है",
+    "expected": "next_date",
+    "hypothesis": "हमका कब जाय का है",
+    "recognizer": "Saaras",
+    "latencyMs": 1200
+  }
+]
+```
+
+Use the four-digit reference PIN string as `expected` for PIN trials. The grader applies Tareekh's deterministic intent and PIN parsers to the hypothesis. The reported word-error rate is substitutions, deletions and insertions divided by reference words, so it can exceed 100%. Report utterance counts, intent and PIN accuracy, word-error rates and median turn latency for each recognizer. The targets are at least 90% intent accuracy and median latency below 2.5 seconds.
+
+Separately, ask five listeners to repeat the date after hearing it once on a real phone. Use the [five-user test sheet](user-test-sheet.md) for the date-and-document task.

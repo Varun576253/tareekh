@@ -24,22 +24,6 @@ function factPreview(fact: Fact, t: (text: string) => string) {
   return String(fact.value.gloss || fact.value.text || '');
 }
 
-function suggestDateFromOrder(rawText: string): { date: string; quote: string } | null {
-  const listMatch = rawText.match(/(List\s+on\s+(\d{1,2})[./-](\d{1,2})[./-](\d{4})\.?)/i);
-  if (listMatch) {
-    const [, quote, dd, mm, yyyy] = listMatch;
-    return { date: `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`, quote };
-  }
-  const isoMatch = rawText.match(/\b(\d{4}-\d{2}-\d{2})\b/);
-  if (isoMatch) return { date: isoMatch[1], quote: isoMatch[1] };
-  const dmyMatch = rawText.match(/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/);
-  if (dmyMatch) {
-    const [quote, dd, mm, yyyy] = dmyMatch;
-    return { date: `${yyyy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`, quote };
-  }
-  return null;
-}
-
 function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
   const [kind, setKind] = useState<FactKind>('next_date');
@@ -61,12 +45,15 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
     try {
       const token = sessionStorage.getItem('tareekh-admin') ?? '';
       if (token) serverDraft = await api<OrderSuggestion>(`/admin/orders/${order.id}/suggest`, { method: 'POST' }, token);
-    } catch { /* fallback to local parser */ }
+    } catch {
+      setHint(t("Order suggestions are unavailable. Enter the fact manually."));
+      return;
+    }
 
     if (kind === 'next_date') {
-      const found = serverDraft?.date ? { date: serverDraft.date.value, quote: serverDraft.date.quote } : suggestDateFromOrder(order.rawText);
+      const found = serverDraft?.date;
       if (!found) { setHint(t("No date pattern found in this order text.")); return; }
-      setField('date', found.date);
+      setField('date', found.value);
       setField('supportingText', found.quote);
       setHint(t("Draft filled from order text. Verify before adding."));
       return;
@@ -87,8 +74,7 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
         setHint(t("Draft filled from order text. Verify before adding."));
         return;
       }
-      setNone(true);
-      setHint(t("No explicit document directive detected — marked none. Verify against the order."));
+      setHint(t("Review the order for document directions."));
       return;
     }
     if (kind === 'attendance') {
@@ -102,8 +88,7 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
         setHint(t("Personal appearance draft filled. Verify before adding."));
         return;
       }
-      setNone(true);
-      setHint(t("No personal appearance directive detected — marked none. Verify against the order."));
+      setHint(t("Review the order for personal appearance directions."));
       return;
     }
     if (serverDraft?.direction) {
