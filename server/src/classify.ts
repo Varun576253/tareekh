@@ -16,9 +16,9 @@ export async function classifyUnknownIntent(utterance: string): Promise<Classifi
   if (geminiKey) {
     try {
       const prompt = `Classify this Indian court-call utterance into exactly one intent from ${JSON.stringify(ALLOWED)} or "unknown". Return ONLY JSON {"intent": string, "confidence": number between 0 and 1}. Never output legal facts. Utterance: ${JSON.stringify(clean)}`;
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`, {
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0 },

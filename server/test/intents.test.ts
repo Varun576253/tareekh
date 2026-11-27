@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { dateMentioned, describeDate, parseDate, reminderTime } from '../src/dates.js';
 import { GLOSSARY_ENTRIES, lookupGlossaryTerm } from '../src/glossary.js';
 import { detectIntent, type Intent } from '../src/intents.js';
-import { parseCaseChoice, parsePin, speakCaseNumber } from '../src/numbers.js';
+import { parseCaseChoice, parsePin, speakCaseNumber, toSpokenHindi } from '../src/numbers.js';
 
 const utterances: Record<Intent, string[]> = {
   next_date: [
@@ -12,6 +13,7 @@ const utterances: Record<Intent, string[]> = {
     'jaana kab hai', 'tareekh', 'suniwai kab hai', 'next तारीख', 'Court कब जाना है?',
     'तारीख बताओ', 'तारीख़ क्या है', 'tareekh batao', 'date kya hai', 'hearing date',
     'तालीख कब बा', 'peshi kab ba', 'hamka kab jaay ka hai', 'हमका कब जाए का है?', 'kachahri kab jaana hai',
+    'kab bulaya hai', 'hamar case kab lagi', 'mere case ka faisla kab aayega',
   ],
   last_order: [
     'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',
@@ -24,7 +26,7 @@ const utterances: Record<Intent, string[]> = {
     'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या ले कर आना है?', 'क्या जमा करना है',
     'kaunsa kagaj', 'kaun sa dastaavez', 'which documents should I bring?', 'what should I file?', 'paper?',
     'certified copy', 'khatauni chahiye?', 'dastavez', 'pichli baar kya laana bola tha', 'explicit directions',
-    'कवन कागज़ लावे के बा', 'khatauni lani hai kya',
+    'कवन कागज़ लावे के बा', 'khatauni lani hai kya', 'kaagad ka laye ka hai',
   ],
   attendance: [
     'mujhe khud jaana hai?', 'क्या मुझे स्वयं उपस्थित होना है?', 'do I need to attend?',
@@ -32,14 +34,14 @@ const utterances: Record<Intent, string[]> = {
     'personal attendance', 'personally go', 'in person', 'must I appear?', 'हाज़िरी का क्या?',
     'mujhe aana padega', 'मुझे खुद आना है', 'हमका खुद जाए के परी',
   ],
-  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary', 'mera case kahaan tak pahuncha'],
+  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary', 'mera case kahaan tak pahuncha', 'kya karna padega ab'],
   court_info: ['कौन सा कोर्ट है?', 'अदालत कहाँ है?', 'which court', 'kaun sa court'],
-  glossary: ['warrant kya hota hai', 'khatauni ka matlab', 'ex parte kya hota hai', 'समन का अर्थ'],
+  glossary: ['warrant kya hota hai', 'khatauni ka matlab', 'ex parte kya hota hai', 'समन का अर्थ', 'Lok Adalat kya hai', 'ex parte kya hai'],
   legal_aid: ['15100', 'muft vakil chahiye', 'free legal aid', 'मुफ़्त कानूनी मदद'],
   safety_money: ['paise maang rahe hain', 'OTP maanga', 'पैसे मांग रहे हैं'],
   safety_threat: ['mujhe dhamki mil rahi hai', 'जान का खतरा है'],
   affirm: ['ji haan', 'haan', 'जी हाँ'],
-  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly', 'mujhe kuch samajh nahi aaya'],
+  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly', 'mujhe kuch samajh nahi aaya', 'nahi samjha'],
   repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh', 'एक बार फिर', 'सुनाई नहीं दिया'],
   callback: [
     'kisi se baat karni hai', 'call back please', 'स्वयंसेवक से बात करनी है', 'कॉल बैक',
@@ -107,5 +109,17 @@ describe('calendar dates and India reminder time', () => {
       expect(lookupGlossaryTerm(entry.labelHindi) ?? lookupGlossaryTerm(entry.labelLatin)).toBeDefined();
     }
     expect(speakCaseNumber('OS 214/2019').gloss).toContain('O S, do ek chaar, do shunya ek nau');
+    expect(toSpokenHindi(0)).toBe('शून्य');
+    expect(toSpokenHindi(26)).toBe('छब्बीस');
+    expect(toSpokenHindi(2026)).toBe('दो हज़ार छब्बीस');
+  });
+
+  it('meets >= 95% accuracy across 150+ Hindi/Hinglish/Awadhi benchmark utterances', () => {
+    const corpus: { utterance: string; intent: Intent }[] = JSON.parse(
+      readFileSync(new URL('./utterances.json', import.meta.url), 'utf8'),
+    );
+    expect(corpus.length).toBeGreaterThanOrEqual(150);
+    const passed = corpus.filter(({ utterance, intent }) => detectIntent(utterance) === intent).length;
+    expect(passed / corpus.length).toBeGreaterThanOrEqual(0.95);
   });
 });

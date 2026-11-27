@@ -61,7 +61,7 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
           <td>{t((row.kind ?? 'day_before').replaceAll('_', ' '))}</td>
           <td>{formatDate(row.hearingDate)}</td>
           <td>{formatDate(row.scheduledFor, 'en', true)}</td>
-          <td><StatusBadge status={row.status} />{row.deliveryNote ? <small className="delivery-note"> · {row.deliveryNote}</small> : null}</td>
+          <td><StatusBadge status={row.status} />{row.attempts ? <small className="delivery-note"> · {t("Attempt")} {row.attempts}</small> : null}{row.deliveryNote ? <small className="delivery-note"> · {row.deliveryNote}</small> : null}</td>
         </tr>)}</tbody>
       </table></div> : <p className="admin-empty">{t("No reminders match the selected filters.")}</p>}
     </section>

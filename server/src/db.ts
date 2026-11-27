@@ -79,6 +79,12 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
       answered INTEGER NOT NULL CHECK(answered IN (0,1)),
       needed_repeat INTEGER NOT NULL DEFAULT 0 CHECK(needed_repeat IN (0,1)), ts TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS call_sessions (
+      id TEXT PRIMARY KEY,
+      line TEXT NOT NULL,
+      data_json TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_by_case ON orders(case_id, order_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS facts_by_case ON facts(case_id, kind, superseded_at);
@@ -89,6 +95,9 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   ensureColumn(db, 'call_log', 'verified_answer', 'INTEGER');
   ensureColumn(db, 'call_log', 'fallback_used', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'call_log', 'latency_ms', 'REAL');
+  ensureColumn(db, 'call_log', 'stt_ms', 'REAL');
+  ensureColumn(db, 'call_log', 'logic_ms', 'REAL');
+  ensureColumn(db, 'call_log', 'tts_ms', 'REAL');
   ensureColumn(db, 'callers', 'phone_hash', 'TEXT');
   ensureColumn(db, 'callers', 'phone_contact', 'TEXT');
   ensureColumn(db, 'reminders', 'kind', "TEXT NOT NULL DEFAULT 'day_before'");

@@ -59,6 +59,7 @@ export function scheduleDateChangedAlert(db: Db, caseId: number, dispatch = true
 }
 
 export function isWithinCallHoursIst(iso: string): boolean {
+  if (process.env.CALL_HOURS?.trim().toLowerCase() === 'any' && process.env.DEMO_RESET === '1') return true;
   const ist = new Date(Date.parse(iso) + 330 * 60_000);
   const hour = ist.getUTCHours();
   return hour >= 9 && hour < 20;
@@ -75,9 +76,9 @@ function nextCallTime(after: string) {
 
 export function recordReminderResult(db: Db, reminderId: number, attempt: number, connected: boolean) {
   return db.transaction(() => {
-    const row = db.prepare(`SELECT hearing_date, kind FROM reminders
+    const row = db.prepare(`SELECT caller_id, case_id, hearing_date, kind FROM reminders
       WHERE id = ? AND attempts = ? AND delivery_state = 'pending' AND status = 'sent'`)
-      .get(reminderId, attempt) as { hearing_date: string; kind: string } | undefined;
+      .get(reminderId, attempt) as { caller_id: number; case_id: number; hearing_date: string; kind: string } | undefined;
     if (!row) return;
     const now = nowIso(db);
     const retryAt = nextCallTime(new Date(Date.parse(now) + retryDelay).toISOString());
@@ -92,6 +93,11 @@ export function recordReminderResult(db: Db, reminderId: number, attempt: number
       db.prepare('UPDATE reminders SET delivery_state = ?, delivery_note = ?, sent_at = ? WHERE id = ?')
         .run(connected ? 'connected' : 'failed', connected ? 'Carrier confirmed call connected' : 'Outbound call failed',
           connected ? now : null, reminderId);
+      if (connected) {
+        db.prepare(`UPDATE reminders SET status = 'cancelled', delivery_note = 'Answered via connected call'
+          WHERE caller_id = ? AND case_id = ? AND hearing_date = ? AND id <> ? AND status = 'scheduled'`)
+          .run(row.caller_id, row.case_id, row.hearing_date, reminderId);
+      }
     }
   })();
 }

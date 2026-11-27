@@ -90,6 +90,9 @@ export interface AdminData {
     verifiedAnswerRate?: number | null;
     repeatRate?: number | null;
     medianLatencyMs?: number | null;
+    medianSttMs?: number | null;
+    medianLogicMs?: number | null;
+    medianTtsMs?: number | null;
     byIntent: { intent: string; count: number; answered: number }[];
   };
 }

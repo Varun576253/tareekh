@@ -6,8 +6,14 @@ import type { Db } from '../db.js';
 import { recordReminderResult } from '../reminders.js';
 import { hashPhone, normalizePhone } from '../db.js';
 import { detectIntent } from '../intents.js';
+import { publishLiveTurn } from '../live.js';
+import { phoneSafeHindi } from '../numbers.js';
+import { transcribe } from '../sarvam.js';
 import { CallError, type CallService } from '../session.js';
-import { renderRejectXml, renderVoiceXml, verifyTwilioSignature, type TelephonyAdapter } from '../telephony.js';
+import {
+  deleteTwilioRecording, fetchTwilioRecording, phoneSttMode,
+  renderRejectXml, renderVoiceXml, verifyTwilioSignature, type TelephonyAdapter,
+} from '../telephony.js';
 
 export function callerLine(req: Request) {
   return req.ip ?? req.socket.remoteAddress ?? 'local';
@@ -28,6 +34,18 @@ function authorizedWebhook(req: Request) {
 export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?: Db) {
   const router = Router();
   const recentRingbacks = new Map<string, number>();
+  const ipQuota = new Map<string, { count: number; until: number }>();
+
+  router.use((req, res, next) => {
+    const limit = Number(process.env.CALL_RATE_LIMIT || 120);
+    const now = Date.now();
+    for (const [key, entry] of ipQuota) if (entry.until <= now) ipQuota.delete(key);
+    const ip = callerLine(req);
+    const prev = ipQuota.get(ip) ?? { count: 0, until: now + 60_000 };
+    if (prev.count >= limit) return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+    ipQuota.set(ip, { ...prev, count: prev.count + 1 });
+    next();
+  });
   router.post('/start', (req, res) => {
     if (req.body?.reminder !== undefined && typeof req.body.reminder !== 'boolean') {
       return res.status(400).json({ error: 'Choose a regular or reminder call.' });
@@ -67,12 +85,39 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     const phoneHash = fromPhone ? hashPhone(fromPhone) ?? undefined : undefined;
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : String(req.body?.sessionId || '');
     const digits = typeof req.body?.Digits === 'string' ? req.body.Digits.trim() : '';
-    const speech = typeof req.body?.SpeechResult === 'string' ? req.body.SpeechResult.trim() : '';
+    const recordingUrl = typeof req.body?.RecordingUrl === 'string' ? req.body.RecordingUrl.trim() : '';
+    const answeredBy = typeof req.body?.AnsweredBy === 'string' ? req.body.AnsweredBy.trim() : '';
     const reminderId = typeof req.query.reminderId === 'string' && /^\d+$/.test(req.query.reminderId)
       ? Number(req.query.reminderId) : undefined;
+    const attempt = typeof req.query.attempt === 'string' && /^\d+$/.test(req.query.attempt)
+      ? Number(req.query.attempt) : 1;
     const missedCall = req.query.missedCall === '1';
 
+    if (/^(?:machine_|fax)/i.test(answeredBy)) {
+      if (db && reminderId !== undefined) recordReminderResult(db, reminderId, attempt, false);
+      return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
+    }
+
+    let speech = typeof req.body?.SpeechResult === 'string' ? req.body.SpeechResult.trim() : '';
+    let sttMs: number | undefined;
+    if (sessionId && !digits && !speech && recordingUrl && phoneSttMode() === 'saaras') {
+      const sttStart = performance.now();
+      try {
+        const wav = await fetchTwilioRecording(recordingUrl);
+        if (wav && wav.length > 44) {
+          const result = await transcribe(wav, 'audio/wav', 4000);
+          speech = result.text;
+        }
+      } catch {
+        speech = '';
+      } finally {
+        sttMs = performance.now() - sttStart;
+        void deleteTwilioRecording(recordingUrl);
+      }
+    }
+
     try {
+      const logicStart = performance.now();
       let override;
       if (sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
         const classified = await classifyUnknownIntent(speech);
@@ -81,11 +126,29 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       const turn = !sessionId
         ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true })
         : digits
-          ? calls.input(line, sessionId, 'key', digits, undefined, undefined, startedAt)
+          ? calls.input(line, sessionId, 'key', digits, undefined, undefined, logicStart)
           : speech
-            ? calls.input(line, sessionId, 'speech', speech, undefined, override, startedAt)
-            : calls.input(line, sessionId, 'silence', '', undefined, undefined, startedAt);
+            ? calls.input(line, sessionId, 'speech', speech, undefined, override, logicStart)
+            : calls.input(line, sessionId, 'silence', '', undefined, undefined, logicStart);
+      const ttsStart = performance.now();
       const audioId = await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
+      const ttsMs = audioId ? performance.now() - ttsStart : undefined;
+      const delayMs = Math.round(performance.now() - startedAt);
+      if (sessionId) calls.recordTurnTimings(turn.sessionId, { sttMs, ttsMs });
+      publishLiveTurn({
+        id: `${turn.sessionId}-${Date.now()}`,
+        ts: new Date().toISOString(),
+        channel: 'phone',
+        stage: turn.stage,
+        intent: turn.intent,
+        text: turn.text,
+        gloss: turn.gloss,
+        answered: turn.answered,
+        caseLabel: turn.caseLabel,
+        court: turn.court,
+        source: turn.source,
+        delayMs,
+      });
       const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
       const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
       res.type('application/xml').send(renderVoiceXml(turn, '/api/call/voice-webhook', { audioUrl }));
@@ -97,14 +160,45 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     }
   });
 
+  router.post('/dial-status', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
+    const startedAt = performance.now();
+    if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : String(req.body?.sessionId || '');
+    const dialStatus = String(req.body?.DialCallStatus || '').toLowerCase();
+    if (dialStatus === 'completed') {
+      return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
+    }
+    const text = phoneSafeHindi('जुड़ नहीं पाया, एक पाँच एक शून्य शून्य पर खुद कॉल कीजिए। आप आगे कोई भी सवाल पूछ सकते हैं।');
+    const gloss = 'Jud nahi paaya, 15100 par khud call kijiye. Aap aage koi bhi sawaal poochh sakte hain.';
+    const audioId = await ensureTurnAudio(text, 0.9);
+    const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
+    const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
+    publishLiveTurn({
+      id: `${sessionId || 'dial'}-${Date.now()}`,
+      ts: new Date().toISOString(),
+      channel: 'phone',
+      stage: 'questions',
+      intent: 'legal_aid',
+      text,
+      gloss,
+      delayMs: Math.round(performance.now() - startedAt),
+    });
+    return res.type('application/xml').send(renderVoiceXml({
+      sessionId: sessionId || 'dial',
+      stage: 'questions',
+      text,
+    }, '/api/call/voice-webhook', { audioUrl }));
+  });
+
   router.post('/reminder-status', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
     if (!db || req.body?.Direction !== 'outbound-api' || !authorizedWebhook(req)) return res.sendStatus(403);
     const reminderId = Number(req.query.reminderId);
     const attempt = Number(req.query.attempt);
     const status = req.body.CallStatus;
+    const machine = /^(?:machine_|fax)/i.test(String(req.body?.AnsweredBy || ''));
     if (Number.isSafeInteger(reminderId) && Number.isSafeInteger(attempt)
       && ['completed', 'busy', 'failed', 'no-answer', 'canceled'].includes(status)) {
-      recordReminderResult(db, reminderId, attempt, status === 'completed');
+      recordReminderResult(db, reminderId, attempt, status === 'completed' && !machine);
     }
     return res.sendStatus(204);
   });

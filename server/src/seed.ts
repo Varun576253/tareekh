@@ -118,16 +118,16 @@ export function seedDatabase(db: Db): void {
       directionSource: "Defendant's counsel absent.",
       document: khatauni,
     });
-    addOrder(db, plain(2, '2026-12-09', 'Both parties present through counsel. List on 09.12.2026.',
+    addOrder(db, plain(2, '2026-12-09', 'Called out. Both parties present through counsel. List on 09.12.2026.',
       'दोनों पक्षों के वकील हाज़िर थे।', 'Dono pakshon ke vakil haazir the.'));
-    addOrder(db, plain(3, '2026-12-10', 'Matter listed for evidence. List on 10.12.2026.',
+    addOrder(db, plain(3, '2026-12-10', 'Called out. Fixed for PE. Evidence of PW-1 partly recorded. List on 10.12.2026.',
       'मामला सबूत सुनने के लिए रखा गया।', 'Maamla saboot sunne ke liye rakha gaya.'));
     db.prepare('INSERT INTO case_metadata(case_id,record_date,raw_text) VALUES (?,?,?)')
       .run(4, '2026-11-26', 'Latest order has not been received.');
     addOrder(db, plain(5, '2026-12-04', 'Parties heard. List on 04.12.2026.',
       'दोनों पक्षों की बात सुनी गई।', 'Dono pakshon ki baat suni gayi.'));
     addCaseRecord(db, 5, '2026-12-07', 'Case register shows a listing date of 07.12.2026.');
-    const oldOrder = addOrder(db, plain(6, '2026-12-05', 'Matter adjourned. List on 05.12.2026.',
+    const oldOrder = addOrder(db, plain(6, '2026-12-05', 'Called out. Matter adjourned. List on 05.12.2026.',
       'सुनवाई आगे बढ़ाई गई।', 'Sunwai aage badhai gayi.'));
     rescheduleCase(db, 6);
     db.prepare("UPDATE facts SET superseded_at = ? WHERE source_order_id = ? AND kind = 'next_date'").run(checked, oldOrder);
@@ -139,18 +139,18 @@ export function seedDatabase(db: Db): void {
       reviewedAt: '2026-11-18T07:30:00.000Z',
       expiresAt: '2026-11-25T07:30:00.000Z',
     });
-    addOrder(db, plain(8, '2026-12-09', 'Matter passed over. List on 09.12.2026.',
+    addOrder(db, plain(8, '2026-12-09', 'Called out. Matter passed over for the day. List on 09.12.2026.',
       'उस समय सुनवाई आगे के लिए रखी गई।', 'Us samay sunwai aage ke liye rakhi gayi.'));
     addOrder(db, {
-      ...plain(9, '2026-12-10', 'Matter listed for evidence. Plaintiff shall appear in person. List on 10.12.2026.',
+      ...plain(9, '2026-12-10', 'Called out. Fixed for PE. Plaintiff shall appear in person. List on 10.12.2026.',
         'मामला सबूत सुनने के लिए रखा गया।', 'Maamla saboot sunne ke liye rakha gaya.'),
-      directionSource: 'Matter listed for evidence.',
+      directionSource: 'Called out. Fixed for PE.',
       attendance: { party: 'plaintiff', source: 'Plaintiff shall appear in person.' },
     });
     addOrder(db, {
-      ...plain(10, '2026-12-11', 'Counsel heard. Plaintiff to file certified copy of khatauni. List on 11.12.2026.',
+      ...plain(10, '2026-12-11', 'Counsel heard. WS awaited. Plaintiff to file certified copy of khatauni. List on 11.12.2026.',
         'वकीलों की बात सुनी गई।', 'Vakilon ki baat suni gayi.'),
-      directionSource: 'Counsel heard.',
+      directionSource: 'Counsel heard. WS awaited.',
       document: khatauni,
     });
     addOrder(db, {
@@ -159,7 +159,7 @@ export function seedDatabase(db: Db): void {
       directionSource: 'Counsel heard.',
       document: khatauni,
     });
-    addOrder(db, plain(12, '2026-12-12', 'Case adjourned at joint request. List on 12.12.2026.',
+    addOrder(db, plain(12, '2026-12-12', 'Called out. Case adjourned at joint request of counsel. List on 12.12.2026.',
       'दोनों पक्षों के अनुरोध पर सुनवाई आगे बढ़ाई गई।', 'Dono pakshon ke anurodh par sunwai aage badhai gayi.'));
     for (let caseId = 1; caseId <= cases.length; caseId++) rescheduleCase(db, caseId);
     db.prepare('UPDATE callers SET consent_reminders = 0 WHERE id = 11').run();

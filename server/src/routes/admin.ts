@@ -106,7 +106,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
   router.post('/reset', (_req, res) => {
     check(canReset(), 'The synthetic reset is unavailable.', 403);
     db.transaction(() => {
-      db.exec(`DELETE FROM call_log; DELETE FROM callbacks; DELETE FROM reminders; DELETE FROM caller_cases;
+      db.exec(`DELETE FROM call_sessions; DELETE FROM call_log; DELETE FROM callbacks; DELETE FROM reminders; DELETE FROM caller_cases;
         DELETE FROM facts; DELETE FROM orders; DELETE FROM case_metadata; DELETE FROM callers; DELETE FROM cases;
         DELETE FROM settings WHERE key = 'seeded';`);
       setClock(db, DEMO_START);
@@ -136,11 +136,14 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       FROM reminders`).get() as { totalActive: number | null; totalSent: number | null };
     const verified = db.prepare('SELECT COUNT(verified_answer) AS questions, SUM(verified_answer) AS grounded FROM call_log')
       .get() as { questions: number; grounded: number | null };
-    const latency = db.prepare(`SELECT AVG(latency_ms) AS median FROM (
-      SELECT latency_ms FROM call_log WHERE latency_ms IS NOT NULL ORDER BY latency_ms
-      LIMIT 2 - (SELECT COUNT(latency_ms) % 2 FROM call_log)
-      OFFSET (SELECT MAX(0, (COUNT(latency_ms) - 1) / 2) FROM call_log)
-    )`).get() as { median: number | null };
+    const medianOf = (col: 'latency_ms' | 'stt_ms' | 'logic_ms' | 'tts_ms') => {
+      const row = db.prepare(`SELECT AVG(${col}) AS median FROM (
+        SELECT ${col} FROM call_log WHERE ${col} IS NOT NULL ORDER BY ${col}
+        LIMIT 2 - (SELECT COUNT(${col}) % 2 FROM call_log)
+        OFFSET (SELECT MAX(0, (COUNT(${col}) - 1) / 2) FROM call_log)
+      )`).get() as { median: number | null };
+      return row.median === null ? null : Math.round(row.median);
+    };
     const callbackCount = (db.prepare('SELECT COUNT(*) AS count FROM callbacks').get() as { count: number }).count;
     const totalSessions = (db.prepare('SELECT COUNT(DISTINCT session_id) AS count FROM call_log').get() as { count: number }).count;
     res.json({
@@ -182,7 +185,10 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         totalSessions,
         verifiedAnswerRate: verified.questions ? Math.round((verified.grounded ?? 0) / verified.questions * 100) : null,
         repeatRate: summary.totalTurns ? Math.round(summary.repeatTurns / summary.totalTurns * 100) : null,
-        medianLatencyMs: latency.median === null ? null : Math.round(latency.median),
+        medianLatencyMs: medianOf('latency_ms'),
+        medianSttMs: medianOf('stt_ms'),
+        medianLogicMs: medianOf('logic_ms'),
+        medianTtsMs: medianOf('tts_ms'),
         callbacksPer10Calls: totalSessions ? Number(((callbackCount / totalSessions) * 10).toFixed(1)) : 0,
         reminderDeliveryRate: reminderStats.totalActive ? Math.round(((reminderStats.totalSent ?? 0) / reminderStats.totalActive) * 100) : null,
       },

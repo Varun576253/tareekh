@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { sarvamStatus, synthesize } from './sarvam.js';
 
 interface CachedAudio {
@@ -11,6 +13,15 @@ const cache = new Map<string, CachedAudio>();
 const textToId = new Map<string, string>();
 const TTL_MS = 10 * 60_000;
 const MAX_ITEMS = 200;
+
+function audioDir(): string {
+  return process.env.AUDIO_CACHE_DIR || 'data/audio';
+}
+
+function diskPath(cacheKey: string): string {
+  const hash = createHash('sha256').update(cacheKey).digest('hex');
+  return join(audioDir(), `${hash}.wav`);
+}
 
 function remove(id: string) {
   const key = cache.get(id)?.key;
@@ -45,15 +56,28 @@ export function getCachedAudio(turnId: string): Buffer | null {
   return entry ? entry.wav : null;
 }
 
-export async function ensureTurnAudio(text: string, pace = 0.9): Promise<string | null> {
+export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500): Promise<string | null> {
   if (sarvamStatus().status !== 'configured' || !text.trim()) return null;
   const cacheKey = `${pace.toFixed(2)}:${text}`;
   const existingId = textToId.get(cacheKey);
   if (existingId && getCachedAudio(existingId)) return existingId;
+  const filePath = diskPath(cacheKey);
   try {
-    const wav = await synthesize(text, pace, 8000);
+    if (existsSync(filePath)) {
+      return putCachedAudio(readFileSync(filePath), cacheKey);
+    }
+    const wav = await synthesize(text, pace, 8000, timeoutMs);
+    mkdirSync(audioDir(), { recursive: true });
+    writeFileSync(filePath, wav);
     return putCachedAudio(wav, cacheKey);
   } catch {
     return null;
+  }
+}
+
+export async function prewarmFixedPrompts(texts: string[]): Promise<void> {
+  if (sarvamStatus().status !== 'configured') return;
+  for (const text of texts) {
+    await ensureTurnAudio(text, 0.9, 6000);
   }
 }

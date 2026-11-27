@@ -1,0 +1,37 @@
+import type { Source } from './answers.js';
+
+export type LiveTurnEvent = {
+  id: string;
+  ts: string;
+  channel: 'phone' | 'simulator';
+  stage: string;
+  intent?: string;
+  text: string;
+  gloss: string;
+  answered?: boolean;
+  caseLabel?: string;
+  court?: string;
+  source?: Source;
+  delayMs?: number;
+};
+
+type Listener = (event: LiveTurnEvent) => void;
+
+const listeners = new Set<Listener>();
+const recent: LiveTurnEvent[] = [];
+const MAX_RECENT = 20;
+
+export function publishLiveTurn(event: LiveTurnEvent) {
+  recent.push(event);
+  if (recent.length > MAX_RECENT) recent.shift();
+  for (const listener of listeners) listener(event);
+}
+
+export function subscribeLiveTurns(listener: Listener): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function recentLiveTurns(): LiveTurnEvent[] {
+  return [...recent];
+}

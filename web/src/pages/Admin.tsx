@@ -1,21 +1,24 @@
-import { useAdminText } from '../i18n';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type Status } from '../api';
+import { AdminLanguage, useAdminText } from '../i18n';
+import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon, type IconName } from '../components/Icon';
+import { LiveCallPanel, useLiveTurns } from '../components/LiveCallPanel';
 import { AdminCallbacks, AdminReminders, TestClock } from './AdminActivity';
 import { AdminCallers } from './AdminCallers';
 import { AdminRecords, StatusBadge } from './AdminRecords';
 import type { AdminData, AdminMutation } from './adminTypes';
 
 const sections = [
-  ['overview', 'Overview', 'grid'], ['cases', 'Case records', 'document'], ['callers', 'Callers', 'people'],
-  ['reminders', 'Reminders', 'calendar'], ['callbacks', 'Callbacks', 'phone'],
+  ['overview', 'Overview', 'grid'], ['live', 'Live call', 'signal'], ['cases', 'Case records', 'document'],
+  ['callers', 'Callers', 'people'], ['reminders', 'Reminders', 'calendar'], ['callbacks', 'Callbacks', 'phone'],
 ] as const satisfies [string, string, IconName][];
 
 type Section = typeof sections[number][0];
 
 export function Admin({ status }: { status: Status | null }) {
   const t = useAdminText();
+  const adminLang = useContext(AdminLanguage);
+  const liveEvents = useLiveTurns();
   const [token, setToken] = useState(() => sessionStorage.getItem('tareekh-admin') ?? '');
   const [data, setData] = useState<AdminData | null>(null);
   const [section, setSection] = useState<Section>('overview');
@@ -149,6 +152,9 @@ export function Admin({ status }: { status: Status | null }) {
               <div><strong>{data.metrics.callbacksPer10Calls ?? 0}</strong><span>{t("Callbacks / 10 calls")}</span></div>
               <div><strong>{data.metrics.repeatRate == null ? '—' : `${data.metrics.repeatRate}%`}</strong><span>{t("Repeat or slower rate")}</span></div>
               <div><strong>{data.metrics.medianLatencyMs == null ? '—' : `${data.metrics.medianLatencyMs} ms`}</strong><span>{t("Median server response")}</span></div>
+              {(data.metrics.medianSttMs != null || data.metrics.medianTtsMs != null) && (
+                <div><strong>{[data.metrics.medianSttMs, data.metrics.medianLogicMs, data.metrics.medianTtsMs].map((v) => v == null ? '—' : `${v}`).join(' / ')} ms</strong><span>{t("Median STT / Logic / TTS")}</span></div>
+              )}
               <div><strong>{data.metrics.reminderDeliveryRate == null ? '—' : `${data.metrics.reminderDeliveryRate}%`}</strong><span>{t("Carrier connection rate")}</span></div>
             </div>
             {!!data.metrics.byIntent.length && <div className="intent-chips">
@@ -164,6 +170,10 @@ export function Admin({ status }: { status: Status | null }) {
             </div>
           </section>
         </div>}
+        {section === 'live' && <section className="card admin-card" aria-labelledby="live-call-heading">
+          <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="signal" /></span><div><h2 id="live-call-heading">{t("Follow live phone calls")}</h2><p>{t("Anonymised live turns streamed from the carrier webhook without phone numbers or PINs.")}</p></div></div>
+          <LiveCallPanel language={adminLang} events={liveEvents} />
+        </section>}
         {section === 'cases' && <AdminRecords data={data} mutate={mutate} busy={busy} />}
         {section === 'callers' && <AdminCallers data={data} mutate={mutate} busy={busy} />}
         {section === 'reminders' && <AdminReminders data={data} mutate={mutate} busy={busy} />}

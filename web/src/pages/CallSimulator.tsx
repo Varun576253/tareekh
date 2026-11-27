@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type CallReply, type InputKind, type Status } from '../api';
 import { Icon } from '../components/Icon';
+import { LiveCallPanel, useLiveTurns } from '../components/LiveCallPanel';
 import { Phone } from '../components/Phone';
 import { SourcePanel } from '../components/SourcePanel';
 import { StatusBar } from '../components/StatusBar';
@@ -35,6 +36,9 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [micError, setMicError] = useState(false);
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const liveEvents = useLiveTurns();
+  const phoneTurnCount = liveEvents.filter((event) => event.channel === 'phone').length;
   const current = useRef<CallReply | null>(null);
   const capture = useRef<Listening | null>(null);
   const playback = useRef<(() => void) | null>(null);
@@ -311,6 +315,10 @@ export function CallSimulator({ language, status }: { language: Language; status
               <div><dt>{t.missingOrder}</dt><dd><code>3456</code></dd></div>
             </dl>
           </details>
+          <button type="button" className="button light-button" data-testid="toggle-live-feed" onClick={() => setLiveMode(!liveMode)}>
+            <Icon name="signal" size={15} />
+            {liveMode ? t.backToSim : `${t.liveFeed}${phoneTurnCount ? ` (${phoneTurnCount})` : ''}`}
+          </button>
         </div>
       </section>
 
@@ -325,11 +333,11 @@ export function CallSimulator({ language, status }: { language: Language; status
           listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} slow={slow}
           onMic={pressMic} onMissedCall={() => void start(false, true)} onMute={toggleMute} onToggleSlow={toggleSlow}
           onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')} />
-        <div className="call-evidence">
+        {liveMode ? <LiveCallPanel language={language} events={liveEvents} /> : <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}
             repeat={canRepeat} onEntry={typeEntry} onSubmit={(value) => void send('text', value)} onPick={(number) => void send('key', String(number))} onRepeat={() => void send('key', '9')} />
           <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(call.intent ?? ''))} />
-        </div>
+        </div>}
       </div>
       <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />
       <p className="privacy-note"><Icon name="shield" size={18} />{t.privacy}</p>

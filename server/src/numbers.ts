@@ -1,4 +1,4 @@
-import { latinDigits } from './dates.js';
+import { latinDigits, monthHindi } from './dates.js';
 
 const digitWords = [
   ['zero', 'oh', 'shunya', 'sifar', 'शून्य', 'जीरो', 'ज़ीरो', 'सिफर'],
@@ -104,8 +104,67 @@ export function parseCaseChoice(text: string): number | null {
 const hindiDigits = ['शून्य', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ'];
 const latinDigitNames = ['shunya', 'ek', 'do', 'teen', 'chaar', 'paanch', 'chhe', 'saat', 'aath', 'nau'];
 const devanagariLetters: Record<string, string> = {
-  O: 'ओ', S: 'एस', C: 'सी', R: 'आर', M: 'एम', P: 'पी', A: 'ए', B: 'बी', D: 'डी',
+  A: 'ए', B: 'बी', C: 'सी', D: 'डी', E: 'ई', F: 'एफ़', G: 'जी', H: 'एच', I: 'आई',
+  J: 'जे', K: 'के', L: 'एल', M: 'एम', N: 'एन', O: 'ओ', P: 'पी', Q: 'क्यू', R: 'आर',
+  S: 'एस', T: 'टी', U: 'यू', V: 'वी', W: 'डब्ल्यू', X: 'एक्स', Y: 'वाई', Z: 'ज़ेड',
 };
+
+const hindiUnderHundred = [
+  'शून्य', 'एक', 'दो', 'तीन', 'चार', 'पाँच', 'छह', 'सात', 'आठ', 'नौ',
+  'दस', 'ग्यारह', 'बारह', 'तेरह', 'चौदह', 'पंद्रह', 'सोलह', 'सत्रह', 'अठारह', 'उन्नीस',
+  'बीस', 'इक्कीस', 'बाईस', 'तेईस', 'चौबीस', 'पच्चीस', 'छब्बीस', 'सत्ताईस', 'अट्ठाईस', 'उनतीस',
+  'तीस', 'इकतीस', 'बत्तीस', 'तैंतीस', 'चौंतीस', 'पैंतीस', 'छत्तीस', 'सैंतीस', 'अड़तीस', 'उनतालीस',
+  'चालीस', 'इकतालीस', 'बयालीस', 'तैंतालीस', 'चौवालीस', 'पैंतालीस', 'छियालीस', 'सैंतालीस', 'अड़तालीस', 'उनचास',
+  'पचास', 'इक्यावन', 'बावन', 'तिरेपन', 'चौवन', 'पचपन', 'छप्पन', 'सत्तावन', 'अट्ठावन', 'उनसठ',
+  'साठ', 'इकसठ', 'बासठ', 'तिरेसठ', 'चौंसठ', 'पैंसठ', 'छियासठ', 'सड़सठ', 'अड़सठ', 'उनहत्तर',
+  'सत्तर', 'इकहत्तर', 'बहत्तर', 'तिहत्तर', 'चौहत्तर', 'पचहत्तर', 'छियत्तर', 'सतहत्तर', 'अठहत्तर', 'उनासी',
+  'अस्सी', 'इक्यासी', 'बयासी', 'तिरासी', 'चौरासी', 'पचासी', 'छियासी', 'सत्तासी', 'अट्ठासी', 'नवासी',
+  'नब्बे', 'इक्यानवे', 'बानवे', 'तिरानवे', 'चौरानवे', 'पचानवे', 'छियानवे', 'सत्तानवे', 'अट्ठानवे', 'निन्यानवे',
+];
+
+export function toSpokenHindi(n: number): string {
+  if (!Number.isInteger(n) || n < 0) return String(n);
+  if (n < 100) return hindiUnderHundred[n];
+  if (n === 100) return 'सौ';
+  if (n < 1000) {
+    const h = Math.floor(n / 100);
+    const rem = n % 100;
+    return `${hindiUnderHundred[h]} सौ${rem ? ' ' + toSpokenHindi(rem) : ''}`;
+  }
+  if (n < 100_000) {
+    const k = Math.floor(n / 1000);
+    const rem = n % 1000;
+    return `${toSpokenHindi(k)} हज़ार${rem ? ' ' + toSpokenHindi(rem) : ''}`;
+  }
+  return String(n).split('').map((d) => hindiDigits[Number(d)]).join(' ');
+}
+
+export function spokenHindiDate(iso: string): string {
+  const date = new Date(iso + 'T00:00:00Z');
+  const day = date.getUTCDate();
+  const month = date.getUTCMonth();
+  const year = date.getUTCFullYear();
+  return `${toSpokenHindi(day)} ${monthHindi[month]}, ${toSpokenHindi(year)}`;
+}
+
+export function speakDigitsHindi(value: string): string {
+  return latinDigits(value).replace(/\D/g, '').split('').map((d) => hindiDigits[Number(d)]).join(' ');
+}
+
+export function phoneSafeHindi(text: string): string {
+  const normalized = latinDigits(text)
+    .replace(/Civil Judge \(Sr\. Div\.\), Sitapur/gi, 'सिविल जज सीनियर डिवीज़न, सीतापुर')
+    .replace(/\b(\d{4})\b/g, (_, y) => toSpokenHindi(Number(y)))
+    .replace(/\b\d+\b/g, (num) => {
+      const val = Number(num);
+      return num.length <= 2 && val <= 100 ? toSpokenHindi(val) : speakDigitsHindi(num);
+    })
+    .replace(/[A-Za-z]+/g, (word) => word.toUpperCase().split('').map((c) => devanagariLetters[c] ?? '').join(' '))
+    .replace(/\//g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return normalized;
+}
 
 export function speakCaseNumber(caseNo: string): { hindi: string; gloss: string } {
   const spaced = caseNo.trim().replace(/\//g, ' ');

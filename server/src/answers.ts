@@ -3,7 +3,7 @@ import { nowIso } from './db.js';
 import { dateMentioned, describeDate, indiaDate, parseDate } from './dates.js';
 import { findGlossaryTermsInOrder } from './glossary.js';
 import type { AnswerIntent } from './intents.js';
-import { speakCaseNumber } from './numbers.js';
+import { phoneSafeHindi, speakCaseNumber, spokenHindiDate } from './numbers.js';
 
 export type { AnswerIntent } from './intents.js';
 
@@ -164,16 +164,20 @@ function unavailable(reason: Failure): Answer {
   return { text, gloss, answered: false, reason };
 }
 
-function dateAnswer(date: string, source: Source, restricted: boolean): Answer {
+function dateAnswer(date: string, source: Source, restricted: boolean, phone = false): Answer {
   const hearing = describeDate(date);
   const checked = describeDate(indiaDate(source.verifiedAt));
   const sourceDate = describeDate(source.date);
+  const hearingHi = phone ? spokenHindiDate(date) : hearing.hindi;
+  const checkedHi = phone ? spokenHindiDate(indiaDate(source.verifiedAt)) : checked.hindi;
+  const sourceDateHi = phone ? spokenHindiDate(source.date) : sourceDate.hindi;
   const origin = source.kind === 'order' ? 'आदेश' : 'केस रिकॉर्ड';
   const originGloss = source.kind === 'order' ? 'aadesh' : 'case record';
+  const rawText = 'अगली तारीख ' + hearingHi + ', ' + hearing.weekdayHindi + ' है। यह ' + sourceDateHi
+    + ' के ' + origin + ' से है, ' + checkedHi + ' को जाँचा गया। फिर से: ' + hearingHi + '।';
   return {
     answered: true,
-    text: 'अगली तारीख ' + hearing.hindi + ', ' + hearing.weekdayHindi + ' है। यह ' + sourceDate.hindi
-      + ' के ' + origin + ' से है, ' + checked.hindi + ' को जाँचा गया। फिर से: ' + hearing.hindi + '।',
+    text: phone ? phoneSafeHindi(rawText) : rawText,
     gloss: 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' hai. Yeh ' + sourceDate.latin
       + ' ke ' + originGloss + ' se hai, ' + checked.latin + ' ko jaancha gaya. Phir se: ' + hearing.latin + '.',
     source: restricted ? { ...source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : source,
@@ -229,13 +233,13 @@ const noAttendance: SpokenLine = {
 };
 
 export function buildAnswer(db: Db, options: {
-  caseId: number; role: Role; intent: AnswerIntent; now?: string; scope?: 'full' | 'next_date';
+  caseId: number; role: Role; intent: AnswerIntent; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
 }): Answer {
-  const { caseId, role, intent, now = nowIso(db), scope = 'full' } = options;
+  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false } = options;
   if (scope === 'next_date' && intent !== 'next_date') return unavailable('restricted');
   if (intent === 'next_date') {
     const next = getVerifiedNextDate(db, caseId, now);
-    return next.ok ? dateAnswer(next.date, next.source, scope === 'next_date') : unavailable(next.reason);
+    return next.ok ? dateAnswer(next.date, next.source, scope === 'next_date', phone) : unavailable(next.reason);
   }
 
   const latest = db.prepare('SELECT * FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
@@ -247,9 +251,10 @@ export function buildAnswer(db: Db, options: {
   if (failure) return unavailable(failure);
   const source = sourceFromFact(facts[0]);
   const date = describeDate(source.date);
+  const dateHi = phone ? spokenHindiDate(source.date) : date.hindi;
   let lines: (SpokenLine | null)[];
   if (intent === 'last_order') {
-    lines = [{ text: date.hindi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.' }];
+    lines = [{ text: dateHi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.' }];
     lines.push(...facts.map((fact) => directionLine(fact, role)));
     for (const relatedKind of ['document', 'attendance'] as const) {
       const related = readFacts(db, caseId, relatedKind, latest.id);
@@ -261,8 +266,9 @@ export function buildAnswer(db: Db, options: {
     const nextDate = getVerifiedNextDate(db, caseId, now);
     if (nextDate.ok && readFacts(db, caseId, 'next_date', latest.id).some((fact) => valueOf(fact).date === nextDate.date)) {
       const hearing = describeDate(nextDate.date);
+      const hearingHi = phone ? spokenHindiDate(nextDate.date) : hearing.hindi;
       lines.push({
-        text: 'आदेश में अगली तारीख ' + hearing.hindi + ' दर्ज है।',
+        text: 'आदेश में अगली तारीख ' + hearingHi + ' दर्ज है।',
         gloss: 'Aadesh mein agli tareekh ' + hearing.latin + ' darj hai.',
       });
     }
@@ -286,8 +292,9 @@ export function buildAnswer(db: Db, options: {
     }
   }
   if (lines.some((line) => !line)) return unavailable('missing');
+  const joined = lines.map((line) => line!.text).join(' ');
   return {
-    text: lines.map((line) => line!.text).join(' '),
+    text: phone ? phoneSafeHindi(joined) : joined,
     gloss: lines.map((line) => line!.gloss).join(' '),
     answered: true,
     source,
@@ -295,28 +302,38 @@ export function buildAnswer(db: Db, options: {
 }
 
 export function buildSummaryAnswer(db: Db, options: {
-  caseId: number; role: Role; now?: string; scope?: 'full' | 'next_date';
+  caseId: number; role: Role; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
 }): Answer {
-  const { caseId, role, now = nowIso(db), scope = 'full' } = options;
+  const { caseId, role, now = nowIso(db), scope = 'full', phone = false } = options;
   if (scope === 'next_date') return unavailable('restricted');
-  const next = buildAnswer(db, { caseId, role, intent: 'next_date', now, scope });
+  const next = buildAnswer(db, { caseId, role, intent: 'next_date', now, scope, phone });
   if (!next.answered) return next;
-  const order = buildAnswer(db, { caseId, role, intent: 'last_order', now, scope });
+  const order = buildAnswer(db, { caseId, role, intent: 'last_order', now, scope, phone });
   if (!order.answered) return order;
+  const text = `${next.text} ${order.text}`;
   return {
-    text: `${next.text} ${order.text}`,
+    text: phone ? phoneSafeHindi(text) : text,
     gloss: `${next.gloss} ${order.gloss}`,
     answered: true,
     source: order.source ?? next.source,
   };
 }
 
-export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'next_date' = 'full'): Answer {
+export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'next_date' = 'full', phone = false): Answer {
   if (scope === 'next_date') return unavailable('restricted');
   const row = db.prepare('SELECT case_no, cnr, court, plaintiff, defendant FROM cases WHERE id = ?')
     .get(caseId) as { case_no: string; cnr: string | null; court: string; plaintiff: string; defendant: string } | undefined;
   if (!row) return unavailable('missing');
   const spoken = speakCaseNumber(row.case_no);
+  if (phone) {
+    const cnrNote = row.cnr ? ` सी एन आर ${speakCaseNumber(row.cnr).hindi} है।` : '';
+    const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
+    return {
+      answered: true,
+      text: phoneSafeHindi(`आपका मामला ${spoken.hindi} है। यह ${row.court} में चल रहा है।${cnrNote}`),
+      gloss: `Aapka maamla ${spoken.gloss} (${row.case_no}) hai. Yeh ${row.court} mein chal raha hai.${cnrGloss}`,
+    };
+  }
   const cnrNote = row.cnr ? ` सी एन आर ${row.cnr} है।` : '';
   const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
   return {
@@ -327,16 +344,18 @@ export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'ne
 }
 
 export function buildShortAnswer(db: Db, options: {
-  caseId: number; role: Role; intent: AnswerIntent | 'summary' | 'court_info'; now?: string; scope?: 'full' | 'next_date';
+  caseId: number; role: Role; intent: AnswerIntent | 'summary' | 'court_info'; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
 }): Answer {
-  const { caseId, role, intent, now = nowIso(db), scope = 'full' } = options;
+  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false } = options;
   if (intent === 'next_date') {
     const next = getVerifiedNextDate(db, caseId, now);
     if (!next.ok) return unavailable(next.reason);
     const hearing = describeDate(next.date);
+    const hearingHi = phone ? spokenHindiDate(next.date) : hearing.hindi;
+    const text = `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है। फिर से: ${hearingHi}।`;
     return {
       answered: true,
-      text: `अगली तारीख ${hearing.hindi}, ${hearing.weekdayHindi} है। फिर से: ${hearing.hindi}।`,
+      text: phone ? phoneSafeHindi(text) : text,
       gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai. Phir se: ${hearing.latin}.`,
       source: scope === 'next_date' ? { ...next.source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : next.source,
     };
@@ -345,16 +364,18 @@ export function buildShortAnswer(db: Db, options: {
     const next = getVerifiedNextDate(db, caseId, now);
     if (!next.ok) return unavailable(next.reason);
     const hearing = describeDate(next.date);
-    const docs = buildAnswer(db, { caseId, role, intent: 'documents', now, scope });
+    const hearingHi = phone ? spokenHindiDate(next.date) : hearing.hindi;
+    const docs = buildAnswer(db, { caseId, role, intent: 'documents', now, scope, phone });
     const docText = docs.answered && !docs.text.includes('किसी कागज़ का ज़िक्र नहीं') ? ` ${docs.text}` : '';
     const docGloss = docs.answered && !docs.gloss.includes('kisi kagaz ka zikr nahi') ? ` ${docs.gloss}` : '';
+    const text = `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है।${docText} फिर से: ${hearingHi}।`;
     return {
       answered: true,
-      text: `अगली तारीख ${hearing.hindi}, ${hearing.weekdayHindi} है।${docText} फिर से: ${hearing.hindi}।`,
+      text: phone ? phoneSafeHindi(text) : text,
       gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai.${docGloss} Phir se: ${hearing.latin}.`,
       source: docs.source ?? next.source,
     };
   }
-  if (intent === 'court_info') return buildCourtInfoAnswer(db, caseId, scope);
-  return buildAnswer(db, { caseId, role, intent, now, scope });
+  if (intent === 'court_info') return buildCourtInfoAnswer(db, caseId, scope, phone);
+  return buildAnswer(db, { caseId, role, intent, now, scope, phone });
 }

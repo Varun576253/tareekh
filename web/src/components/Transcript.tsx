@@ -19,13 +19,15 @@ interface TranscriptProps {
   entry: string;
   pending: boolean;
   repeat: boolean;
+  readOnly?: boolean;
+  emptyText?: string;
   onEntry(value: string): void;
   onSubmit(value: string): void;
   onPick(number: number): void;
   onRepeat(): void;
 }
 
-export function Transcript({ labels: t, language, turns, call, interim, entry, pending, repeat, onEntry, onSubmit, onPick, onRepeat }: TranscriptProps) {
+export function Transcript({ labels: t, language, turns, call, interim, entry, pending, repeat, readOnly, emptyText, onEntry, onSubmit, onPick, onRepeat }: TranscriptProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const stage = call?.stage;
@@ -57,8 +59,8 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
       <div className="conversation" ref={scroll} role="log" aria-live="polite" aria-relevant="additions">
         {!turns.length && !pending && <div className="empty-transcript">
           <span className="empty-wave"><Icon name="waveform" size={26} /></span>
-          <p>{t.placeholder}</p>
-          <ul className="empty-steps"><li>{t.step1}</li><li>{t.step2}</li><li>{t.step3}</li></ul>
+          <p>{emptyText ?? t.placeholder}</p>
+          {!readOnly && <ul className="empty-steps"><li>{t.step1}</li><li>{t.step2}</li><li>{t.step3}</li></ul>}
         </div>}
         {turns.map((turn, index) => (
           <div className={`turn ${turn.role}`} key={index}>
@@ -73,7 +75,7 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
         {interim && <div className="turn user interim"><div className="turn-name">{t.speechStart}</div><p>{privateEntry ? '● ● ● ●' : interim}</p></div>}
         {pending && <p className="working-state"><span />{t.working}</p>}
       </div>
-      {active && <>
+      {active && !readOnly && <>
         {stage === 'pin' && <p className="voice-hint"><Icon name="mic" size={14} />{t.pinExample}</p>}
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}

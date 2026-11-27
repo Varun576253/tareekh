@@ -3,6 +3,7 @@ import { getCachedAudio } from '../audio.js';
 import type { Db } from '../db.js';
 import { nowIso } from '../db.js';
 import { sarvamStatus, synthesize, transcribe } from '../sarvam.js';
+import { recentLiveTurns, subscribeLiveTurns } from '../live.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
 import { callerLine } from './call.js';
@@ -30,6 +31,26 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   }));
   router.get('/telephony/status', (_req, res) => res.json(telephony.status()));
   router.get('/reminders/incoming', (_req, res) => res.json({ pending: calls.hasIncoming() }));
+  router.get('/live', (req, res) => {
+    res.set({
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-store',
+      Connection: 'keep-alive',
+    });
+    res.flushHeaders?.();
+    res.write('retry: 3000\n\n');
+    for (const event of recentLiveTurns()) {
+      res.write(`event: turn\ndata: ${JSON.stringify(event)}\n\n`);
+    }
+    const heartbeat = setInterval(() => res.write(': ping\n\n'), 20_000);
+    const unsubscribe = subscribeLiveTurns((event) => {
+      res.write(`event: turn\ndata: ${JSON.stringify(event)}\n\n`);
+    });
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  });
   router.get('/audio/:turnId.wav', (req, res) => {
     const wav = getCachedAudio(req.params.turnId);
     if (!wav) return res.status(404).end();
