@@ -109,10 +109,10 @@ export function CallSimulator({ language, status }: { language: Language; status
       level(value: number) {
         setMicLevel(value);
       },
-      result(text: string, confidence?: number) {
+      result(text: string, confidence?: number, alternatives?: string[]) {
         capture.current = null;
         silenceCount.current = 0;
-        void send('speech', text, confidence);
+        void send('speech', text, confidence, alternatives);
       },
       silence() {
         capture.current = null;
@@ -203,7 +203,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     }
   }
 
-  async function send(kind: InputKind, value?: string, confidence?: number) {
+  async function send(kind: InputKind, value?: string, confidence?: number, alternatives?: string[]) {
     const previous = current.current;
     if (!previous || previous.stage === 'ended' || awaitingServer.current) return;
     awaitingServer.current = true;
@@ -224,7 +224,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     const userTurn = text && kind !== 'silence' && kind !== 'end' ? { role: 'user' as const, text, meta } : undefined;
     try {
       const reply = await api<CallReply>('/call/input', {
-        method: 'POST', body: JSON.stringify({ sessionId: previous.sessionId, value, kind, confidence }),
+        method: 'POST', body: JSON.stringify({ sessionId: previous.sessionId, value, kind, confidence, alternatives }),
       });
       awaitingServer.current = false;
       setPending(false);

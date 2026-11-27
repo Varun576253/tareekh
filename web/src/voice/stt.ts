@@ -1,7 +1,8 @@
 interface RecognitionAlternative { transcript: string; confidence: number }
 interface RecognitionResult {
   readonly isFinal: boolean;
-  readonly 0: RecognitionAlternative;
+  readonly length: number;
+  readonly [index: number]: RecognitionAlternative;
 }
 interface RecognitionEvent {
   resultIndex: number;
@@ -11,6 +12,7 @@ interface Recognition {
   lang: string;
   interimResults: boolean;
   continuous: boolean;
+  maxAlternatives: number;
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onspeechstart: (() => void) | null;
@@ -31,7 +33,7 @@ export type VoiceFailure = 'permission' | 'device' | 'service';
 
 interface VoiceEvents {
   interim(text: string): void;
-  result(text: string, confidence?: number): void;
+  result(text: string, confidence?: number, alternatives?: string[]): void;
   silence(): void;
   error(reason: VoiceFailure): void;
   level?(value: number): void;
@@ -53,6 +55,7 @@ export function listenBrowser(events: VoiceEvents): Listening {
   recognition.lang = 'hi-IN';
   recognition.interimResults = true;
   recognition.continuous = false;
+  recognition.maxAlternatives = 3;
   let done = false;
   let userStopped = false;
   let latestInterim = '';
@@ -82,9 +85,15 @@ export function listenBrowser(events: VoiceEvents): Listening {
     const current = event.results[event.resultIndex];
     const speech = current[0];
     if (current.isFinal && full) {
+      const prefix = parts.slice(0, event.resultIndex).join(' ').trim();
+      const alternatives: string[] = [];
+      for (let alt = 1; alt < Math.min(current.length, 3); alt++) {
+        const candidate = [prefix, current[alt]?.transcript].filter(Boolean).join(' ').trim();
+        if (candidate && candidate !== full && !alternatives.includes(candidate)) alternatives.push(candidate);
+      }
       settle(() => {
         recognition.abort();
-        events.result(full, speech.confidence);
+        events.result(full, speech.confidence, alternatives.length ? alternatives : undefined);
       });
     } else if (!done) {
       latestInterim = full;

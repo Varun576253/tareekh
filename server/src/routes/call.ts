@@ -63,18 +63,25 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
 
   router.post('/input', async (req, res) => {
     const startedAt = performance.now();
-    const { sessionId, kind, value = '', confidence } = req.body ?? {};
+    const { sessionId, kind, value = '', confidence, alternatives } = req.body ?? {};
     if (typeof sessionId !== 'string' || !kinds.includes(kind) || typeof value !== 'string'
-      || value.length > 400 || (confidence !== undefined && (
+      || value.length > 400
+      || (confidence !== undefined && (
         typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1
+      ))
+      || (alternatives !== undefined && (
+        !Array.isArray(alternatives) || alternatives.length > 3
+        || !alternatives.every((item) => typeof item === 'string' && item.length <= 400)
       ))) return res.status(400).json({ error: 'Invalid call input.' });
     const trimmed = value.trim();
+    const cleanAlts = Array.isArray(alternatives) ? alternatives.map((item) => item.trim()).filter(Boolean) : undefined;
     let override;
-    if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req)) && detectIntent(trimmed) === 'unknown') {
+    if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req))
+      && detectIntent(trimmed) === 'unknown' && !cleanAlts?.some((alt) => detectIntent(alt) !== 'unknown')) {
       const classified = await classifyUnknownIntent(trimmed);
       if (classified) override = classified.intent;
     }
-    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt));
+    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt, cleanAlts));
   });
 
   router.post('/voice-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {

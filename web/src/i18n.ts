@@ -21,6 +21,7 @@ const hi = {
   sayOrTap: 'बोलकर पूछें या चुनें', pinExample: 'बोलें: “एक दो तीन चार” या कीपैड से दबाएँ',
   quickPrompts: [
     'अगली तारीख़ कब है?',
+    'हमका कब जाय का है?',
     'पिछली बार क्या हुआ?',
     'क्या लाना है?',
     'मुझे खुद जाना है?',
@@ -32,7 +33,7 @@ const hi = {
   transfer15100: 'मुफ़्त कानूनी सहायता (15100) पर कॉल जोड़ी जा रही है (फ़ोन लाइन पर सीधा डायल; ब्राउज़र में सिम्युलेटेड)।',
   summaryShort: 'सारांश', legalAidShort: '15100 मदद',
   voiceInput: 'आवाज़', keypadInput: 'कीपैड', textInput: 'लिखा गया',
-  copyUpdate: 'सारांश कॉपी करें', copied: 'कॉपी हो गया', testAudio: 'आवाज़ जाँचें',
+  copyUpdate: 'सारांश कॉपी करें', copied: 'कॉपी हो गया', shareWhatsapp: 'WhatsApp', testAudio: 'आवाज़ जाँचें',
   step1: '1. कॉल शुरू करें और PIN 1234 बोलें या दबाएँ',
   step2: '2. अपना मामला चुनें (जैसे पहला)',
   step3: '3. हिंदी या हिंग्लिश में सवाल पूछें',
@@ -81,6 +82,7 @@ const en: typeof hi = {
   sayOrTap: 'Say aloud or tap', pinExample: 'Say “ek do teen chaar” or enter on the keypad',
   quickPrompts: [
     'Agli tareekh kab hai?',
+    'Hamka kab jaay ka hai?',
     'Pichhli baar kya hua?',
     'Kya lana hai?',
     'Mujhe khud jaana hai?',
@@ -92,7 +94,7 @@ const en: typeof hi = {
   transfer15100: 'Connecting to 15100 free NALSA legal aid (live <Dial> on phone calls; simulated in browser).',
   summaryShort: 'Full brief', legalAidShort: '15100 Aid',
   voiceInput: 'Voice', keypadInput: 'Keypad', textInput: 'Typed',
-  copyUpdate: 'Copy update', copied: 'Copied', testAudio: 'Test Hindi audio',
+  copyUpdate: 'Copy update', copied: 'Copied', shareWhatsapp: 'WhatsApp', testAudio: 'Test Hindi audio',
   step1: '1. Start call and say or dial PIN 1234',
   step2: '2. Pick a case (e.g. first)',
   step3: '3. Ask in Hindi or Hinglish',

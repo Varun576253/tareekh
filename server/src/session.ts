@@ -581,7 +581,10 @@ export function createCallService(db: Db) {
     return logged(session, turn.intent ?? 'unknown', turn);
   }
 
-  function input(line: string, id: string, kind: Kind, value: string, confidence?: number, overrideIntent?: Intent, startedAt = performance.now()): Turn {
+  function input(
+    line: string, id: string, kind: Kind, value: string,
+    confidence?: number, overrideIntent?: Intent, startedAt = performance.now(), alternatives?: string[],
+  ): Turn {
     const session = loadSession(line, id);
     if (!session || session.line !== line || Date.now() - session.touched > expiry) {
       throw new CallError(404, 'This call has expired. Start a new call.');
@@ -589,8 +592,29 @@ export function createCallService(db: Db) {
     session.touched = Date.now();
     session.usedFallback = overrideIntent !== undefined;
     session.inputStarted = startedAt;
+    const altList = Array.isArray(alternatives) ? alternatives : [];
+    let resolvedValue = value;
+    let resolvedIntent: Intent = overrideIntent ?? (kind === 'key' ? questions[value] ?? 'unknown' : detectIntent(value));
+    if (kind !== 'key' && !overrideIntent) {
+      if (session.stage === 'pin' && !parsePin(value)) {
+        const altPin = altList.find((alt) => parsePin(alt));
+        if (altPin) resolvedValue = altPin;
+      } else if (session.stage === 'pick' && parseCaseChoice(value) === null) {
+        const altPick = altList.find((alt) => parseCaseChoice(alt) !== null);
+        if (altPick) resolvedValue = altPick;
+      } else if (resolvedIntent === 'unknown') {
+        for (const alt of altList) {
+          const altIntent = detectIntent(alt);
+          if (altIntent !== 'unknown') {
+            resolvedIntent = altIntent;
+            resolvedValue = alt;
+            break;
+          }
+        }
+      }
+    }
     session.askedJudgmentDate = (kind === 'speech' || kind === 'text')
-      && /(?:faisla|फैसला|फ़ैसला|judg?ment|verdict)/iu.test(value);
+      && /(?:faisla|फैसला|फ़ैसला|judg?ment|verdict)/iu.test(resolvedValue);
     if (session.phone && session.stage === 'questions' && session.lastIntent) {
       if (kind === 'key' && value === '2' && session.more) {
         session.page = (session.page ?? 0) + 1;
@@ -616,7 +640,7 @@ export function createCallService(db: Db) {
       }
     }
     if (session.stage === 'ended') return reply(session, prompts.ended);
-    const intent = overrideIntent ?? (kind === 'key' ? questions[value] ?? 'unknown' : detectIntent(value));
+    const intent = resolvedIntent;
     if (kind === 'end' || (kind === 'key' && value === '#') || intent === 'end') {
       session.stage = 'ended';
       session.digits = '';
@@ -629,7 +653,7 @@ export function createCallService(db: Db) {
     session.silences = 0;
     if (intent === 'safety_money' || intent === 'safety_threat' || intent === 'legal_aid') {
       session.unheard = 0;
-      return resolveIntent(session, intent, value);
+      return resolveIntent(session, intent, resolvedValue);
     }
     if (session.stage === 'locked') return intent === 'callback' ? callback(session) : reply(session, prompts.locked);
 
@@ -637,19 +661,19 @@ export function createCallService(db: Db) {
     if (session.stage === 'pin') {
       if (uncertain) return askAgain(session);
       if (kind !== 'key' && intent === 'callback') return callback(session);
-      return authenticate(session, kind, value);
+      return authenticate(session, kind, resolvedValue);
     }
 
     const confirmation = session.confirmation;
     session.confirmation = undefined;
-    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही)[.!?।]*$/i.test(value.trim());
-    const denied = /^(?:no|nahi|nahin|नहीं|नही)[.!?।]*$/i.test(value.trim());
+    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही)[.!?।]*$/i.test(resolvedValue.trim());
+    const denied = /^(?:no|nahi|nahin|नहीं|नही)[.!?।]*$/i.test(resolvedValue.trim());
     if (confirmation && (uncertain || denied)) return askAgain(session);
 
     if (session.stage === 'pick') {
       if (intent === 'callback') return callback(session);
       if (!speakAllowed(session)) return reply(session, prompts.restricted);
-      const choice = confirmation?.type === 'case' && agreed ? confirmation.choice : parseCaseChoice(value);
+      const choice = confirmation?.type === 'case' && agreed ? confirmation.choice : parseCaseChoice(resolvedValue);
       const authorized = links(session.callerId!).filter((item) => !session.reminder || session.reminder.caseId === item.caseId);
       const link = choice === null ? undefined : authorized[choice - 1];
       if (!link) return askAgain(session);
@@ -673,7 +697,7 @@ export function createCallService(db: Db) {
       return reply(session, { text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
     }
     if (picked !== 'unknown') session.unheard = 0;
-    return resolveIntent(session, picked, value);
+    return resolveIntent(session, picked, resolvedValue);
   }
 
   return {

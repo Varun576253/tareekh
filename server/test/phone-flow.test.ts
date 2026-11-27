@@ -336,3 +336,49 @@ it('gates CALL_HOURS=any strictly on DEMO_RESET=1 and configures MachineDetectio
     db.close();
   }
 });
+
+it('recovers misheard PINs, case choices, and Hindi intents from speech alternatives', async () => {
+  const db = openDatabase(':memory:');
+  seedDatabase(db);
+  const calls = createCallService(db);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/call', callRoutes(calls, carrierStub(), db));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const host = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  try {
+    const start = await fetch(host + '/api/call/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const { sessionId } = await start.json() as { sessionId: string };
+
+    // Top transcript misheard as text, second alternative has spoken PIN
+    const pinRes = await fetch(host + '/api/call/input', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, kind: 'speech', value: 'ek do teen chara', confidence: 0.85, alternatives: ['एक दो तीन चार'] }),
+    });
+    const pinBody = await pinRes.json() as { stage: string };
+    expect(pinBody.stage).toBe('pick');
+
+    // Misheard case choice recovered from alternatives
+    const pickRes = await fetch(host + '/api/call/input', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, kind: 'speech', value: 'paila', confidence: 0.85, alternatives: ['पहला'] }),
+    });
+    expect((await pickRes.json() as { stage: string }).stage).toBe('questions');
+
+    // Misheard question recovered from alternatives without LLM call
+    const qRes = await fetch(host + '/api/call/input', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, kind: 'speech', value: 'hamar gaon', confidence: 0.85, alternatives: ['हमका कब जाय का है'] }),
+    });
+    const qBody = await qRes.json() as { intent: string; answered: boolean };
+    expect(qBody.intent).toBe('next_date');
+    expect(qBody.answered).toBe(true);
+  } finally {
+    server.close();
+    db.close();
+  }
+});
