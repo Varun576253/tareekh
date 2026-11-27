@@ -55,6 +55,6 @@ These times measure individual requests using synthetic audio. Real callers, the
 
 ## Forty-prompt regression check
 
-Bulbul generated one 8 kHz mono clip for each of 23 authored Awadhi prompts and 17 authored Hinglish prompts. Saaras transcribed all 40 clips. The original intent matcher classified 24 correctly. After extending the matcher for the observed forms, all 40 of the same transcripts classified correctly. This is an in-sample regression check. The median Saaras request took 249 ms.
+Bulbul generated one 8 kHz mono clip for each of 23 authored Awadhi prompts and 17 authored Hinglish prompts. Saaras transcribed all 40 clips. The intent matcher at commit `31412c2` classified 24 correctly. After extending the matcher for the observed forms, all 40 of the same transcripts classified correctly. This is an in-sample regression check. The median Saaras request took 249 ms.
 
 The [prompt fixture](../server/test/synthetic-speech-prompts.json) covers date, last order, documents, attendance, repeat, slower speech, callbacks, case summaries, court information, glossary, and OTP safety. The automated suite checks the typed prompts and representative recognition variants. Native-speaker accuracy and end-to-end caller recall still require participant sessions.
