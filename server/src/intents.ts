@@ -44,7 +44,8 @@ export function detectIntent(text: string): Intent {
   const normalized = text.normalize('NFC').toLowerCase().replace(/\u093c/gu, '').replace(/[^\p{L}\p{M}\d]+/gu, ' ').trim();
   const matched = patterns.find(([, pattern]) => pattern.test(normalized))?.[0];
   if (matched) {
-    if (matched === 'documents' && glossaryAskRe.test(normalized) && lookupGlossaryTerm(normalized)) return 'glossary';
+    if ((matched === 'documents' || matched === 'court_info') && glossaryAskRe.test(normalized)
+      && lookupGlossaryTerm(normalized)) return 'glossary';
     return matched;
   }
   if (glossaryAskRe.test(normalized) && lookupGlossaryTerm(normalized)) return 'glossary';

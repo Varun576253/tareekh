@@ -98,6 +98,10 @@ describe('calendar dates and India reminder time', () => {
   });
 
   it('explains every vetted glossary term concisely and formats spoken case numbers', () => {
+    expect(lookupGlossaryTerm('प्रतिवादी का मतलब क्या है?')?.id).toBe('prativaadi');
+    expect(detectIntent('CNR number kya hota hai?')).toBe('glossary');
+    expect(detectIntent('CNR number kya hai?')).toBe('court_info');
+    expect(lookupGlossaryTerm('CNR')?.hindi).toContain('अक्षर और अंक');
     for (const entry of GLOSSARY_ENTRIES) {
       expect(entry.hindi).toContain('अपने वकील से पक्का कीजिए।');
       expect(lookupGlossaryTerm(entry.labelHindi) ?? lookupGlossaryTerm(entry.labelLatin)).toBeDefined();
