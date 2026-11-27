@@ -189,6 +189,7 @@ const adminHindi: Record<string, string> = {
   "Follow live phone calls": "लाइव फ़ोन कॉल देखें",
   "Anonymised live turns streamed from the carrier webhook without phone numbers or PINs.": "फ़ोन सेवा से आने वाली कॉल बिना नंबर या पिन के यहाँ लाइव दिखती हैं।",
   "Carrier connection rate": "फ़ोन जुड़ने की दर",
+  "Audit ledger": "ऑडिट श्रृंखला",
   "Integrations": "जुड़ी सेवाएँ",
   "Reminder calls use the live carrier.": "अनुस्मारक के लिए फ़ोन सेवा इस्तेमाल होती है।",
   "Reminder calls run in the simulator.": "अनुस्मारक सिम्युलेटर में चलते हैं।",

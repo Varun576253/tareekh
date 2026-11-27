@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { seedDatabase } from '../seed.js';
 import { DEMO_START } from '../db.js';
 import { decryptContact, encryptContact } from '../contacts.js';
-import { hashPhone, hashPin, normalizePhone, nowIso, setClock, verifyPin } from '../db.js';
+import { appendReviewAudit, hashPhone, hashPin, normalizePhone, nowIso, setClock, verifyPin, verifyReviewAudit } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
 import { dateMentioned, indiaDate, parseDate } from '../dates.js';
 import { extractOrderDrafts } from '../extract.js';
@@ -106,7 +106,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
   router.post('/reset', (_req, res) => {
     check(canReset(), 'The synthetic reset is unavailable.', 403);
     db.transaction(() => {
-      db.exec(`DELETE FROM call_sessions; DELETE FROM call_log; DELETE FROM callbacks; DELETE FROM reminders; DELETE FROM caller_cases;
+      db.exec(`DELETE FROM review_audit; DELETE FROM call_sessions; DELETE FROM call_log; DELETE FROM callbacks; DELETE FROM reminders; DELETE FROM caller_cases;
         DELETE FROM facts; DELETE FROM orders; DELETE FROM case_metadata; DELETE FROM callers; DELETE FROM cases;
         DELETE FROM settings WHERE key = 'seeded';`);
       setClock(db, DEMO_START);
@@ -180,6 +180,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         a.reason, a.created_at AS createdAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
         LEFT JOIN cases k ON k.id = a.case_id ORDER BY a.id DESC`).all(),
       telephony: telephony.status(),
+      audit: verifyReviewAudit(db),
       metrics: {
         ...summary,
         byIntent,
@@ -329,6 +330,14 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
           .run(now, order.case_id, orderId);
       }
       rescheduleCase(db, order.case_id);
+      appendReviewAudit(db, {
+        entityType: 'order_approve',
+        entityId: orderId,
+        caseId: order.case_id,
+        reviewer,
+        createdAt: now,
+        payload: { expiresAt: expires },
+      });
     })();
     res.json({ ok: true });
   });
@@ -362,6 +371,14 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         .run(caseId, JSON.stringify({ date: hearing }), source.lastInsertRowid, text, now, expires);
       rescheduleCase(db, caseId);
       scheduleDateChangedAlert(db, caseId, false);
+      appendReviewAudit(db, {
+        entityType: 'date_correction',
+        entityId: Number(source.lastInsertRowid),
+        caseId,
+        reviewer: name,
+        createdAt: now,
+        payload: { hearingDate: hearing, expiresAt: expires },
+      });
     })();
     const alertsTriggered = await dispatchReminders(db, telephony, calls.enqueue);
     res.json({ ok: true, alertsTriggered });

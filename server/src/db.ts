@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
@@ -92,6 +92,17 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
       result TEXT NOT NULL,
       PRIMARY KEY (reminder_id, attempt)
     );
+    CREATE TABLE IF NOT EXISTS review_audit (
+      id INTEGER PRIMARY KEY,
+      entity_type TEXT NOT NULL CHECK(entity_type IN ('order_approve','date_correction')),
+      entity_id INTEGER NOT NULL,
+      case_id INTEGER NOT NULL,
+      reviewer TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      prev_hash TEXT NOT NULL,
+      entry_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_by_case ON orders(case_id, order_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS facts_by_case ON facts(case_id, kind, superseded_at);
@@ -174,4 +185,39 @@ export function setClock(db: Db, iso: string): string {
   const value = date.toISOString();
   db.prepare("UPDATE settings SET value = ? WHERE key = 'clock'").run(value);
   return value;
+}
+
+export function appendReviewAudit(
+  db: Db,
+  entry: { entityType: 'order_approve' | 'date_correction'; entityId: number; caseId: number; reviewer: string; payload: Record<string, unknown>; createdAt: string },
+): string {
+  const prev = db.prepare('SELECT entry_hash FROM review_audit ORDER BY id DESC LIMIT 1').get() as { entry_hash: string } | undefined;
+  const prevHash = prev?.entry_hash ?? 'GENESIS';
+  const payloadJson = JSON.stringify({
+    entityType: entry.entityType,
+    entityId: entry.entityId,
+    caseId: entry.caseId,
+    reviewer: entry.reviewer,
+    createdAt: entry.createdAt,
+    payload: entry.payload,
+  });
+  const entryHash = createHash('sha256').update(`${prevHash}:${payloadJson}`).digest('hex');
+  db.prepare(`INSERT INTO review_audit (entity_type, entity_id, case_id, reviewer, payload_json, prev_hash, entry_hash, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(
+    entry.entityType, entry.entityId, entry.caseId, entry.reviewer, payloadJson, prevHash, entryHash, entry.createdAt,
+  );
+  return entryHash;
+}
+
+export function verifyReviewAudit(db: Db): { valid: boolean; entries: number; latestHash: string | null } {
+  const rows = db.prepare('SELECT prev_hash, payload_json, entry_hash FROM review_audit ORDER BY id ASC')
+    .all() as { prev_hash: string; payload_json: string; entry_hash: string }[];
+  let expectedPrev = 'GENESIS';
+  for (const row of rows) {
+    if (row.prev_hash !== expectedPrev) return { valid: false, entries: rows.length, latestHash: row.entry_hash };
+    const recomputed = createHash('sha256').update(`${row.prev_hash}:${row.payload_json}`).digest('hex');
+    if (recomputed !== row.entry_hash) return { valid: false, entries: rows.length, latestHash: row.entry_hash };
+    expectedPrev = row.entry_hash;
+  }
+  return { valid: true, entries: rows.length, latestHash: rows.length ? expectedPrev : null };
 }

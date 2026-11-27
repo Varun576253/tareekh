@@ -1,4 +1,4 @@
-import { hashPhone, hashPin, type Db, type FactKind, type FactValue, type PartyRole, type Role } from './db.js';
+import { appendReviewAudit, hashPhone, hashPin, type Db, type FactKind, type FactValue, type PartyRole, type Role } from './db.js';
 import { rescheduleCase } from './reminders.js';
 
 type DemoCaller = {
@@ -77,6 +77,14 @@ function addOrder(db: Db, order: OrderOptions): number {
   add('document', order.document?.fact ?? { none: true }, order.document?.source ?? 'Reviewed order gives no document direction.', order.document?.party);
   add('attendance', order.attendance ? { personal: true } : { none: true },
     order.attendance?.source ?? 'Reviewed order gives no personal-attendance direction.', order.attendance?.party);
+  appendReviewAudit(db, {
+    entityType: 'order_approve',
+    entityId: orderId,
+    caseId: order.id,
+    reviewer,
+    createdAt: verifiedAt,
+    payload: { hearingDate: order.hearingDate, expiresAt },
+  });
   return orderId;
 }
 
@@ -87,6 +95,14 @@ function addCaseRecord(db: Db, caseId: number, hearingDate: string, raw: string,
   db.prepare(
     "INSERT INTO facts(case_id,kind,value_json,source_metadata_id,supporting_text,verified_at,expires_at,status) VALUES (?,'next_date',?,?,?,?,?,'approved')",
   ).run(caseId, JSON.stringify({ date: hearingDate }), source.lastInsertRowid, raw, when, expiry);
+  appendReviewAudit(db, {
+    entityType: 'date_correction',
+    entityId: Number(source.lastInsertRowid),
+    caseId,
+    reviewer,
+    createdAt: when,
+    payload: { hearingDate, expiresAt: expiry },
+  });
 }
 
 const plain = (id: number, date: string, raw: string, hindi: string, gloss: string): OrderOptions => ({

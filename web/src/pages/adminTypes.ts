@@ -81,6 +81,7 @@ export interface AdminData {
   reminders: Reminder[];
   callbacks: Callback[];
   telephony: { status: string };
+  audit?: { valid: boolean; entries: number; latestHash: string | null };
   metrics?: {
     totalTurns: number;
     answeredTurns: number;

@@ -166,6 +166,7 @@ export function Admin({ status }: { status: Status | null }) {
             <div className="integration-details">
               <span>{t("Telephony")} <StatusBadge status={data.telephony.status} /></span>
               <span>Sarvam <StatusBadge status={status?.sarvam.status ?? 'loading'} /></span>
+              {data.audit && <span>{t("Audit ledger")} <StatusBadge status={data.audit.valid ? 'verified' : 'conflict'} /> <small>({data.audit.entries}{data.audit.latestHash ? ` · ${data.audit.latestHash.slice(0, 8)}` : ''})</small></span>}
               {data.usingDefaultPassword && <span>{t("Password")} <StatusBadge status="demo-default" /></span>}
             </div>
           </section>

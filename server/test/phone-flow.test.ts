@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { afterEach, expect, it, vi } from 'vitest';
-import { openDatabase, hashPhone, setClock } from '../src/db.js';
+import { appendReviewAudit, openDatabase, hashPhone, setClock, verifyReviewAudit } from '../src/db.js';
 import { dispatchReminders, isWithinCallHoursIst, scheduleDateChangedAlert } from '../src/reminders.js';
 import { callRoutes } from '../src/routes/call.js';
 import { DEMO_CALLERS, seedDatabase } from '../src/seed.js';
@@ -379,6 +379,33 @@ it('recovers misheard PINs, case choices, and Hindi intents from speech alternat
     expect(qBody.answered).toBe(true);
   } finally {
     server.close();
+    db.close();
+  }
+});
+
+it('maintains a SHA-256 hash-chained review audit ledger and detects historical tampering', () => {
+  const db = openDatabase(':memory:');
+  try {
+    seedDatabase(db);
+    const initial = verifyReviewAudit(db);
+    expect(initial.valid).toBe(true);
+    expect(initial.entries).toBeGreaterThanOrEqual(12);
+    expect(initial.latestHash).toMatch(/^[a-f0-9]{64}$/);
+
+    const hash = appendReviewAudit(db, {
+      entityType: 'date_correction',
+      entityId: 99,
+      caseId: 6,
+      reviewer: 'Nisha Singh (demo volunteer)',
+      createdAt: '2026-11-27T10:00:00.000Z',
+      payload: { hearingDate: '2026-12-04', expiresAt: '2026-12-16T18:30:00.000Z' },
+    });
+    const after = verifyReviewAudit(db);
+    expect(after).toEqual({ valid: true, entries: initial.entries + 1, latestHash: hash });
+
+    db.prepare("UPDATE review_audit SET payload_json = '{\"tampered\":true}' WHERE id = 1").run();
+    expect(verifyReviewAudit(db).valid).toBe(false);
+  } finally {
     db.close();
   }
 });
