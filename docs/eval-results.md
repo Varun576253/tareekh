@@ -52,6 +52,18 @@ Run `npm run evaluate -- orders <private-json-file>` on an array of objects with
 
 ### Published excerpts
 
-Five short order-sheet excerpts reproduced in Allahabad High Court decisions exercise the date parser. The extractor found the date in all four dated excerpts and returned no date for the one that referred to a date already fixed without stating it. These excerpts do not measure document or attendance extraction. The planned 20–30 complete orders remain to be evaluated.
+Five short order-sheet excerpts reproduced in Allahabad High Court decisions exercise the date parser. The extractor found the date in all four dated excerpts and returned no date for the one that referred to a date already fixed without stating it.
 
 Reproduce with `npm run evaluate -- orders server/test/order-excerpts.json`. The excerpts follow the order of these sources, with two from the first decision. [Court translation, page 5 and paragraph 24](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=28880), [execution order, paragraph 6](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=44800), [transfer order, page 28](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=6431), [civil revision, page 21](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=50590).
+
+### Complete Sitapur orders
+
+The 27 November 2026 check covered all 25 one-page orders in the 2024–2026 archive partitions for one Sitapur court complex. Partition years describe archive grouping. Each evaluated order closed or disposed of the proceeding. Earlier hearings, signature dates and same-day recesses did not count as future dates. Directions about filing the closed case in the court record room did not count as litigant document directions.
+
+| Field | Orders with a directive | False suggestions |
+| --- | ---: | ---: |
+| Future hearing date | 0/25 | 0/25 |
+| Litigant document direction | 0/25 | 0/25 |
+| Personal attendance | 0/25 | 0/25 |
+
+All three fields had no positive examples in this set, so precision and recall are undefined for these complete orders. The five excerpts above cover positive future-date examples. A sample of complete interim orders would measure performance when there are active directions. Only the aggregate results are stored here. [District court archive description](https://github.com/vanga/indian-district-court-judgments#data-structure)
