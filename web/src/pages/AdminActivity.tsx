@@ -75,7 +75,7 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
         <td>{formatDate(row.createdAt, 'en', true)}</td><td><StatusBadge status={row.status} /></td>
         <td><div className="inline-actions">
           {row.status === 'open' && <button className="button secondary-button" type="button" disabled={busy} data-testid={`callback-call-${row.id}`}
-            onClick={() => void mutate(`/callbacks/${row.id}/call`, 'POST', {}, 'Callback dispatch requested (simulated when telephony unconfigured).')}>Call now</button>}
+            onClick={() => void mutate(`/callbacks/${row.id}/call`, 'POST', {}, 'Carrier accepted the callback. The volunteer phone will ring first.')}>Call now</button>}
           <button className="button light-button" type="button" disabled={busy} data-testid={`callback-action-${row.id}`}
             onClick={() => void mutate(`/callbacks/${row.id}`, 'PATCH', { status: row.status === 'open' ? 'resolved' : 'open' }, row.status === 'open' ? 'Callback marked resolved.' : 'Callback reopened.')}>{row.status === 'open' ? 'Resolve' : 'Reopen'}</button>
         </div></td>

@@ -1,10 +1,11 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { hashPhone, hashPin, nowIso, setClock, verifyPin } from '../db.js';
+import { decryptContact, encryptContact } from '../contacts.js';
+import { hashPhone, hashPin, normalizePhone, nowIso, setClock, verifyPin } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
 import { dateMentioned, indiaDate, parseDate } from '../dates.js';
 import { extractOrderDrafts } from '../extract.js';
-import { dispatchDueReminders, isWithinCallHoursIst, listReminders, recordReminderDelivery, rescheduleCaller, rescheduleCase, scheduleDateChangedAlert } from '../reminders.js';
+import { dispatchReminders, listReminders, rescheduleCaller, rescheduleCase, scheduleDateChangedAlert } from '../reminders.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
 import { callerLine } from './call.js';
@@ -167,7 +168,12 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     const { name, phoneMasked, phoneNumber, pin, sharedPhone, consentSpoken, consentReminders, consentAlternative = false, caseId, role, lawyerContact } = req.body ?? {};
     const label = clean(name, 100, 'the caller name');
     const phone = clean(phoneMasked, 25, 'a masked phone label');
-    const phoneHash = typeof phoneNumber === 'string' && phoneNumber.trim() ? hashPhone(phoneNumber) : null;
+    const number = typeof phoneNumber === 'string' ? normalizePhone(phoneNumber) : null;
+    check(!phoneNumber || number, 'Enter a valid phone number.');
+    const phoneHash = number ? hashPhone(number) : null;
+    const encrypted = number && (consentReminders || consentAlternative) ? encryptContact(number) : null;
+    check(!number || !(consentReminders || consentAlternative) || encrypted || telephony.status().status !== 'configured',
+      'The server needs a phone contact encryption key before enrolling a live call number.', 503);
     const contact = optionalContact(lawyerContact);
     check(/^[xX*•+()\d -]+$/.test(phone) && /[*xX•]/.test(phone) && (phone.match(/\d/g)?.length ?? 0) <= 4,
       'Mask the phone number and keep at most four visible digits.');
@@ -180,9 +186,9 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       const existing = db.prepare('SELECT pin_hash FROM callers').all() as { pin_hash: string }[];
       check(!existing.some(({ pin_hash }) => verifyPin(pin, pin_hash)), 'Choose a different demo PIN.', 409);
       const callerId = Number(db.prepare(`INSERT INTO callers
-        (name, phone_masked, phone_hash, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative, lawyer_contact)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(label, phone, phoneHash, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact).lastInsertRowid);
+        (name, phone_masked, phone_hash, phone_contact, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative, lawyer_contact)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(label, phone, phoneHash, encrypted, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact).lastInsertRowid);
       db.prepare('INSERT INTO caller_cases (caller_id, case_id, role, scope) VALUES (?, ?, ?, ?)')
         .run(callerId, selected, role, role === 'family_helper' ? 'next_date' : 'full');
       rescheduleCase(db, selected);
@@ -193,16 +199,22 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
 
   router.patch('/callers/:id/consent', (req, res) => {
     const callerId = id(req.params.id);
-    const caller = db.prepare('SELECT consent_spoken, consent_reminders, consent_alternative, lawyer_contact FROM callers WHERE id = ?').get(callerId) as
-      { consent_spoken: number; consent_reminders: number; consent_alternative: number; lawyer_contact: string | null } | undefined;
+    const caller = db.prepare('SELECT consent_spoken, consent_reminders, consent_alternative, lawyer_contact, phone_contact, phone_hash FROM callers WHERE id = ?').get(callerId) as
+      { consent_spoken: number; consent_reminders: number; consent_alternative: number; lawyer_contact: string | null; phone_contact: string | null; phone_hash: string | null } | undefined;
     check(caller, 'Caller unavailable.', 404);
     const { consentSpoken = !!caller.consent_spoken, consentReminders = !!caller.consent_reminders,
-      consentAlternative = !!caller.consent_alternative, lawyerContact } = req.body ?? {};
+      consentAlternative = !!caller.consent_alternative, lawyerContact, phoneNumber } = req.body ?? {};
     check([consentSpoken, consentReminders, consentAlternative].every((value) => typeof value === 'boolean'), 'Enter the consent choices.');
     const contact = lawyerContact === undefined ? caller.lawyer_contact : optionalContact(lawyerContact);
+    const number = typeof phoneNumber === 'string' ? normalizePhone(phoneNumber) : null;
+    check(!phoneNumber || number, 'Enter a valid phone number.');
+    const retain = consentReminders || consentAlternative;
+    const encrypted = retain ? (number ? encryptContact(number) : caller.phone_contact) : null;
+    check(!number || !retain || encrypted || telephony.status().status !== 'configured',
+      'The server needs a phone contact encryption key before saving a live number.', 503);
     db.transaction(() => {
-      db.prepare('UPDATE callers SET consent_spoken = ?, consent_reminders = ?, consent_alternative = ?, lawyer_contact = ? WHERE id = ?')
-        .run(Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact, callerId);
+      db.prepare('UPDATE callers SET consent_spoken = ?, consent_reminders = ?, consent_alternative = ?, lawyer_contact = ?, phone_hash = ?, phone_contact = ? WHERE id = ?')
+        .run(Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact, number ? hashPhone(number) : caller.phone_hash, encrypted, callerId);
       rescheduleCaller(db, callerId);
     })();
     res.json({ ok: true });
@@ -303,7 +315,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     check(hearing >= recorded, 'Hearing date must be on or after the demo date.');
     const name = clean(reviewer, 100, 'the reviewer name');
     const text = `Verified next hearing: ${hearing}. ${clean(reason, 1000, 'the correction reason')}`;
-    const alerts = db.transaction(() => {
+    db.transaction(() => {
       const source = db.prepare(`INSERT INTO case_metadata (case_id, record_date, raw_text, verified, reviewer, verified_at, review_expires_at)
         VALUES (?, ?, ?, 1, ?, ?, ?)`).run(caseId, recorded, text, name, now, expires);
       db.prepare("UPDATE facts SET superseded_at = ? WHERE case_id = ? AND kind = 'next_date' AND superseded_at IS NULL")
@@ -312,33 +324,19 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         VALUES (?, 'next_date', ?, ?, ?, ?, ?, 'approved')`)
         .run(caseId, JSON.stringify({ date: hearing }), source.lastInsertRowid, text, now, expires);
       rescheduleCase(db, caseId);
-      return scheduleDateChangedAlert(db, caseId);
+      scheduleDateChangedAlert(db, caseId, false);
     })();
-    calls.enqueue(alerts);
-    for (const alert of alerts) {
-      const outcome = isWithinCallHoursIst(now)
-        ? await telephony.placeReminder({ reminderId: alert.id, kind: 'date_changed' })
-        : { delivered: false, reason: 'stub' as const };
-      recordReminderDelivery(db, alert.id, outcome.delivered, outcome.delivered ? 'Outbound call dispatched' : `Simulator (${outcome.reason})`);
-    }
-    res.json({ ok: true, alertsTriggered: alerts.length });
+    const alertsTriggered = await dispatchReminders(db, telephony, calls.enqueue);
+    res.json({ ok: true, alertsTriggered });
   });
 
   router.post('/clock', async (req, res) => {
+    check(process.env.CLOCK !== 'real', 'The server uses the real clock.', 409);
     const next = timestamp(req.body?.clock, 'demo clock time');
     check(next >= nowIso(db), 'The demo clock can only advance.');
-    const { clock, due } = db.transaction(() => {
-      const clock = setClock(db, next);
-      return { clock, due: dispatchDueReminders(db) };
-    })();
-    calls.enqueue(due);
-    for (const item of due) {
-      const outcome = isWithinCallHoursIst(clock)
-        ? await telephony.placeReminder({ reminderId: item.id, kind: 'day_before' })
-        : { delivered: false, reason: 'stub' as const };
-      recordReminderDelivery(db, item.id, outcome.delivered, outcome.delivered ? 'Outbound call dispatched' : `Simulator (${outcome.reason})`);
-    }
-    res.json({ clock, triggered: due.length });
+    const clock = setClock(db, next);
+    const triggered = await dispatchReminders(db, telephony, calls.enqueue);
+    res.json({ clock, triggered });
   });
 
   router.patch('/callbacks/:id', (req, res) => {
@@ -351,11 +349,16 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
 
   router.post('/callbacks/:id/call', async (req, res) => {
     const callbackId = id(req.params.id);
-    const row = db.prepare('SELECT id FROM callbacks WHERE id = ?').get(callbackId) as { id: number } | undefined;
-    check(row, 'Request unavailable.', 404);
-    const toPhone = typeof req.body?.toPhone === 'string' ? req.body.toPhone.trim() : '';
-    const outcome = await telephony.placeReminder({ reminderId: callbackId, toPhone: toPhone || undefined, kind: 'callback' });
-    res.json({ ok: true, delivered: outcome.delivered, reason: outcome.reason });
+    const row = db.prepare(`SELECT c.phone_contact FROM callbacks q LEFT JOIN callers c
+      ON q.caller_id = c.id AND c.consent_alternative = 1 WHERE q.id = ? AND q.status = 'open'`)
+      .get(callbackId) as { phone_contact: string | null } | undefined;
+    check(row, 'Open callback request unavailable.', 404);
+    const volunteer = normalizePhone(process.env.VOLUNTEER_PHONE ?? '');
+    const caller = decryptContact(row.phone_contact);
+    check(volunteer && caller, 'A volunteer number and a consented callback number are required.', 409);
+    const outcome = await telephony.bridgeCallback(volunteer, caller);
+    check(outcome.accepted, 'The carrier did not accept the callback.', 503);
+    res.json({ ok: true });
   });
   return router;
 }

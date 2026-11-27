@@ -1,20 +1,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 type TelephonyStatus = { status: 'unconfigured' } | { status: 'stub' | 'configured'; provider: string };
-
-export interface ReminderDispatch {
-  reminderId: number;
-  toPhone?: string;
-  kind?: string;
-}
+type DispatchResult = { accepted: boolean; reason: 'unconfigured' | 'failed' | 'dispatched' };
 
 export interface TelephonyAdapter {
   status(): TelephonyStatus;
-  placeReminder(dispatch?: ReminderDispatch): Promise<{ delivered: boolean; reason: 'unconfigured' | 'stub' | 'dispatched' | 'failed' }>;
-  placeMissedCallRingback(toPhone: string): Promise<{ delivered: boolean; reason: string }>;
+  placeReminder(dispatch: { reminderId: number; toPhone: string; attempt: number }): Promise<DispatchResult>;
+  placeMissedCallRingback(toPhone: string): Promise<DispatchResult>;
+  bridgeCallback(volunteer: string, caller: string): Promise<DispatchResult>;
 }
-
-const supportedProviders = new Set(['exotel', 'twilio', 'vobiz']);
 
 function envConfig() {
   const provider = process.env.TELEPHONY_PROVIDER?.trim().toLowerCase() ?? '';
@@ -25,55 +19,48 @@ function envConfig() {
   return { provider, accountId, token, fromNumber, publicBaseUrl };
 }
 
-async function placeOutboundCall(toPhone: string, webhookPath: string): Promise<{ delivered: boolean; reason: 'unconfigured' | 'stub' | 'dispatched' | 'failed' }> {
-  const { provider, accountId, token, fromNumber, publicBaseUrl } = envConfig();
-  if (!supportedProviders.has(provider) || !accountId || !token) return { delivered: false, reason: 'unconfigured' };
-  if (!fromNumber || !publicBaseUrl || !toPhone) return { delivered: false, reason: 'stub' };
-
-  const callbackUrl = `${publicBaseUrl}${webhookPath}`;
-  try {
-    if (provider === 'twilio') {
-      const auth = Buffer.from(`${accountId}:${token}`).toString('base64');
-      const body = new URLSearchParams({ To: toPhone, From: fromNumber, Url: callbackUrl, Method: 'POST' });
-      const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountId)}/Calls.json`, {
-        method: 'POST',
-        headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        signal: AbortSignal.timeout(8000),
-      });
-      return res.ok ? { delivered: true, reason: 'dispatched' } : { delivered: false, reason: 'failed' };
-    }
-    if (provider === 'exotel') {
-      const apiKey = process.env.EXOTEL_API_KEY?.trim() || accountId;
-      const auth = Buffer.from(`${apiKey}:${token}`).toString('base64');
-      const body = new URLSearchParams({ From: toPhone, CallerId: fromNumber, Url: callbackUrl });
-      const res = await fetch(`https://api.exotel.com/v1/Accounts/${encodeURIComponent(accountId)}/Calls/connect.json`, {
-        method: 'POST',
-        headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body,
-        signal: AbortSignal.timeout(8000),
-      });
-      return res.ok ? { delivered: true, reason: 'dispatched' } : { delivered: false, reason: 'failed' };
-    }
-    return { delivered: false, reason: 'stub' };
-  } catch {
-    return { delivered: false, reason: 'failed' };
-  }
-}
-
 export function createTelephony(): TelephonyAdapter {
+  function status(): TelephonyStatus {
+    const { provider, accountId, token, fromNumber, publicBaseUrl } = envConfig();
+    if (!provider) return { status: 'unconfigured' };
+    return provider === 'twilio' && accountId && token && /^\+[1-9]\d{7,14}$/.test(fromNumber)
+      && /^https:\/\/[^/?#]+$/i.test(publicBaseUrl)
+      ? { status: 'configured', provider } : { status: 'stub', provider };
+  }
+
+  async function placeCall(toPhone: string, options: Record<string, string>): Promise<DispatchResult> {
+    if (status().status !== 'configured') return { accepted: false, reason: 'unconfigured' };
+    const { accountId, token, fromNumber } = envConfig();
+    try {
+      const auth = Buffer.from(accountId + ':' + token).toString('base64');
+      const response = await fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(accountId) + '/Calls.json', {
+        method: 'POST',
+        headers: { Authorization: 'Basic ' + auth, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ To: toPhone, From: fromNumber, ...options }),
+        signal: AbortSignal.timeout(8000),
+      });
+      return response.ok ? { accepted: true, reason: 'dispatched' } : { accepted: false, reason: 'failed' };
+    } catch {
+      return { accepted: false, reason: 'failed' };
+    }
+  }
+
   return {
-    status: () => {
-      const { provider, accountId, token, fromNumber, publicBaseUrl } = envConfig();
-      if (!supportedProviders.has(provider) || !accountId || !token) return { status: 'unconfigured' };
-      return fromNumber && publicBaseUrl ? { status: 'configured', provider } : { status: 'stub', provider };
+    status,
+    placeReminder: ({ reminderId, toPhone, attempt }) => {
+      const { publicBaseUrl } = envConfig();
+      return placeCall(toPhone, {
+        Url: publicBaseUrl + '/api/call/voice-webhook?reminderId=' + reminderId,
+        StatusCallback: publicBaseUrl + '/api/call/reminder-status?reminderId=' + reminderId + '&attempt=' + attempt,
+        Method: 'POST', Timeout: '30', StatusCallbackMethod: 'POST', StatusCallbackEvent: 'completed',
+      });
     },
-    placeReminder: async (dispatch) => {
-      const toPhone = dispatch?.toPhone || process.env.DEMO_CALLER_PHONE?.trim() || '';
-      const suffix = dispatch?.reminderId ? `?reminderId=${dispatch.reminderId}` : '?reminder=1';
-      return placeOutboundCall(toPhone, `/api/call/voice-webhook${suffix}`);
-    },
-    placeMissedCallRingback: async (toPhone) => placeOutboundCall(toPhone, '/api/call/voice-webhook?missedCall=1'),
+    placeMissedCallRingback: (toPhone) => placeCall(toPhone, {
+      Url: envConfig().publicBaseUrl + '/api/call/voice-webhook?missedCall=1', Method: 'POST',
+    }),
+    bridgeCallback: (volunteer, caller) => placeCall(volunteer, {
+      Twiml: '<Response><Dial><Number>' + escapeXml(caller) + '</Number></Dial></Response>',
+    }),
   };
 }
 
@@ -81,7 +68,11 @@ export function verifyTwilioSignature(authToken: string, url: string, params: Re
   if (!authToken || !signature) return false;
   const keys = Object.keys(params).sort();
   let payload = url;
-  for (const key of keys) payload += key + String(params[key] ?? '');
+  for (const key of keys) {
+    const value = params[key];
+    const values = Array.isArray(value) ? [...new Set(value.map(String))].sort() : [String(value ?? '')];
+    for (const entry of values) payload += key + entry;
+  }
   const expected = createHmac('sha1', authToken).update(payload).digest('base64');
   const a = Buffer.from(expected);
   const b = Buffer.from(signature);
@@ -104,14 +95,14 @@ export function renderVoiceXml(
   if (turn.dialNumber) {
     return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Dial>${escapeXml(turn.dialNumber)}</Dial></Response>`;
   }
-  if (turn.stage === 'ended') {
+  if (turn.stage === 'ended' || turn.stage === 'locked') {
     return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Hangup/></Response>`;
   }
   const gatherAttrs = turn.stage === 'pin'
-    ? 'numDigits="4" timeout="8"'
+    ? 'numDigits="4" timeout="8" actionOnEmptyResult="true"'
     : 'numDigits="1" finishOnKey="" timeout="6" actionOnEmptyResult="true"';
   const action = escapeXml(`${actionUrl}?sessionId=${encodeURIComponent(turn.sessionId)}`);
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="dtmf speech" language="hi-IN" speechTimeout="auto" bargeIn="true" ${gatherAttrs} action="${action}" method="POST">${promptTag}</Gather></Response>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="dtmf speech" language="hi-IN" speechTimeout="auto" ${gatherAttrs} action="${action}" method="POST">${promptTag}</Gather></Response>`;
 }
 
 export function renderRejectXml() {

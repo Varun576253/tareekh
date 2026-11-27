@@ -2,7 +2,9 @@ import express, { Router } from 'express';
 import type { Request } from 'express';
 import { ensureTurnAudio } from '../audio.js';
 import { classifyUnknownIntent } from '../classify.js';
-import { hashPhone } from '../db.js';
+import type { Db } from '../db.js';
+import { recordReminderResult } from '../reminders.js';
+import { hashPhone, normalizePhone } from '../db.js';
 import { detectIntent } from '../intents.js';
 import { CallError, type CallService } from '../session.js';
 import { renderRejectXml, renderVoiceXml, verifyTwilioSignature, type TelephonyAdapter } from '../telephony.js';
@@ -23,8 +25,9 @@ function authorizedWebhook(req: Request) {
   return Boolean(base && verifyTwilioSignature(token, base + req.originalUrl, req.body ?? {}, signature));
 }
 
-export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
+export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?: Db) {
   const router = Router();
+  const recentRingbacks = new Map<string, number>();
   router.post('/start', (req, res) => {
     if (req.body?.reminder !== undefined && typeof req.body.reminder !== 'boolean') {
       return res.status(400).json({ error: 'Choose a regular or reminder call.' });
@@ -92,13 +95,28 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
     }
   });
 
-  router.post('/missed-call-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
-    const fromPhone = typeof req.body?.From === 'string' ? req.body.From.trim() : '';
-    if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
-    if (fromPhone && telephony) {
-      void telephony.placeMissedCallRingback(fromPhone);
+  router.post('/reminder-status', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+    if (!db || req.body?.Direction !== 'outbound-api' || !authorizedWebhook(req)) return res.sendStatus(403);
+    const reminderId = Number(req.query.reminderId);
+    const attempt = Number(req.query.attempt);
+    const status = req.body.CallStatus;
+    if (Number.isSafeInteger(reminderId) && Number.isSafeInteger(attempt)
+      && ['completed', 'busy', 'failed', 'no-answer', 'canceled'].includes(status)) {
+      recordReminderResult(db, reminderId, attempt, status === 'completed');
     }
-    res.type('application/xml').send(renderRejectXml());
+    return res.sendStatus(204);
+  });
+
+  router.post('/missed-call-webhook', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
+    if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
+    const fromPhone = typeof req.body?.From === 'string' ? normalizePhone(req.body.From) : null;
+    const now = Date.now();
+    for (const [key, until] of recentRingbacks) if (until <= now) recentRingbacks.delete(key);
+    if (fromPhone && !recentRingbacks.has(fromPhone) && telephony?.status().status === 'configured') {
+      recentRingbacks.set(fromPhone, now + 60_000);
+      res.once('finish', () => { void telephony.placeMissedCallRingback(fromPhone); });
+    }
+    return res.type('application/xml').send(renderRejectXml());
   });
 
   return router;

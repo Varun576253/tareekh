@@ -87,9 +87,12 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   `);
   ensureColumn(db, 'cases', 'cnr', 'TEXT');
   ensureColumn(db, 'callers', 'phone_hash', 'TEXT');
+  ensureColumn(db, 'callers', 'phone_contact', 'TEXT');
   ensureColumn(db, 'reminders', 'kind', "TEXT NOT NULL DEFAULT 'day_before'");
   ensureColumn(db, 'reminders', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'reminders', 'delivery_note', 'TEXT');
+  ensureColumn(db, 'reminders', 'delivery_state', 'TEXT');
+  ensureColumn(db, 'reminders', 'attempted_at', 'TEXT');
   db.exec(`
     CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
     CREATE UNIQUE INDEX IF NOT EXISTS live_reminder_by_kind ON reminders (caller_id, case_id, hearing_date, kind)

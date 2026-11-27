@@ -10,6 +10,12 @@ services:
       TELEPHONY_PROVIDER: "${TELEPHONY_PROVIDER:-}"
       TELEPHONY_ACCOUNT_ID: "${TELEPHONY_ACCOUNT_ID:-}"
       TELEPHONY_API_TOKEN: "${TELEPHONY_API_TOKEN:-}"
+      TELEPHONY_FROM_NUMBER: "${TELEPHONY_FROM_NUMBER:-}"
+      PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-}"
+      PHONE_HASH_SALT: "${PHONE_HASH_SALT:-}"
+      PHONE_CONTACT_KEY: "${PHONE_CONTACT_KEY:-}"
+      VOLUNTEER_PHONE: "${VOLUNTEER_PHONE:-}"
+      CLOCK: "${CLOCK:-demo}"
     volumes:
       - tareekh-data:/app/data
     healthcheck:

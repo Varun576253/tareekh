@@ -335,13 +335,14 @@ export function createCallService(db: Db) {
       session.stage = 'locked';
       return reply(session, prompts.locked);
     }
-    const callers = session.phoneHash
+    const byPhone = session.phoneHash
       ? db.prepare('SELECT id, pin_hash FROM callers WHERE phone_hash = ? ORDER BY id').all(session.phoneHash) as { id: number; pin_hash: string }[]
-      : db.prepare('SELECT id, pin_hash FROM callers ORDER BY id').all() as { id: number; pin_hash: string }[];
-    let matched: typeof callers[number] | undefined;
-    for (const caller of callers) {
-      if (verifyPin(pin, caller.pin_hash)) matched = caller;
-    }
+      : [];
+    const callers = session.reminder
+      ? db.prepare('SELECT id, pin_hash FROM callers WHERE id = ?').all(session.reminder.callerId) as typeof byPhone
+      : byPhone.length ? byPhone : db.prepare('SELECT id, pin_hash FROM callers ORDER BY id').all() as typeof byPhone;
+    const matches = callers.filter((caller) => verifyPin(pin, caller.pin_hash));
+    const matched = matches.length === 1 ? matches[0] : undefined;
     if (matched === undefined || (session.reminder && session.reminder.callerId !== matched.id)) {
       const windowMs = session.phoneHash ? 15 * 60_000 : pinWindow;
       attempts.set(session.lockKey, { count: count + 1, until: Date.now() + windowMs });

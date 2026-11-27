@@ -1,3 +1,5 @@
+import { decryptContact } from './contacts.js';
+import type { TelephonyAdapter } from './telephony.js';
 import { getVerifiedNextDate } from './answers.js';
 import { nowIso, type Db } from './db.js';
 import { indiaDate, reminderTime } from './dates.js';
@@ -10,7 +12,8 @@ type Reminder = {
   hearing_date: string;
   scheduled_for: string;
   status: 'scheduled' | 'sent' | 'cancelled';
-  sent_at: string | null;
+  kind: string;
+  phone_contact: string | null;
 };
 
 export function rescheduleCase(db: Db, caseId: number): void {
@@ -39,7 +42,7 @@ export function rescheduleCase(db: Db, caseId: number): void {
   })();
 }
 
-export function scheduleDateChangedAlert(db: Db, caseId: number): { id: number; callerId: number; caseId: number }[] {
+export function scheduleDateChangedAlert(db: Db, caseId: number, dispatch = true): { id: number; callerId: number; caseId: number }[] {
   return db.transaction(() => {
     const now = nowIso(db);
     const next = getVerifiedNextDate(db, caseId, now);
@@ -51,7 +54,7 @@ export function scheduleDateChangedAlert(db: Db, caseId: number): { id: number; 
     for (const member of members) {
       if (member.consent_reminders && member.consent_spoken) insert.run(member.caller_id, caseId, next.date, now);
     }
-    return dispatchDueReminders(db);
+    return dispatch ? dispatchDueReminders(db) : [];
   })();
 }
 
@@ -61,9 +64,55 @@ export function isWithinCallHoursIst(iso: string): boolean {
   return hour >= 9 && hour < 20;
 }
 
-export function recordReminderDelivery(db: Db, reminderId: number, delivered: boolean, note: string): void {
-  db.prepare('UPDATE reminders SET attempts = attempts + 1, delivery_note = ?, sent_at = COALESCE(sent_at, ?) WHERE id = ?')
-    .run(note.slice(0, 200), delivered ? nowIso(db) : null, reminderId);
+const retryDelay = 10 * 60_000;
+
+function nextCallTime(after: string) {
+  if (isWithinCallHoursIst(after)) return after;
+  const date = indiaDate(after);
+  const opens = Date.parse(date + 'T09:00:00+05:30');
+  return new Date(Date.parse(after) < opens ? opens : opens + 86_400_000).toISOString();
+}
+
+export function recordReminderResult(db: Db, reminderId: number, attempt: number, connected: boolean) {
+  return db.transaction(() => {
+    const row = db.prepare(`SELECT hearing_date, kind FROM reminders
+      WHERE id = ? AND attempts = ? AND delivery_state = 'pending' AND status = 'sent'`)
+      .get(reminderId, attempt) as { hearing_date: string; kind: string } | undefined;
+    if (!row) return;
+    const now = nowIso(db);
+    const retryAt = nextCallTime(new Date(Date.parse(now) + retryDelay).toISOString());
+    const mayRetry = !connected && attempt < 3
+      && (row.kind === 'date_changed' ? indiaDate(retryAt) < row.hearing_date
+        || (indiaDate(retryAt) === row.hearing_date && indiaDate(now) === row.hearing_date)
+        : indiaDate(retryAt) < row.hearing_date);
+    if (mayRetry) {
+      db.prepare(`UPDATE reminders SET status = 'scheduled', delivery_state = 'retry',
+        delivery_note = 'Call failed; retry scheduled', scheduled_for = ?, sent_at = NULL WHERE id = ?`).run(retryAt, reminderId);
+    } else {
+      db.prepare('UPDATE reminders SET delivery_state = ?, delivery_note = ?, sent_at = ? WHERE id = ?')
+        .run(connected ? 'connected' : 'failed', connected ? 'Carrier confirmed call connected' : 'Outbound call failed',
+          connected ? now : null, reminderId);
+    }
+  })();
+}
+
+export async function dispatchReminders(db: Db, telephony: TelephonyAdapter, enqueue: (items: DueReminder[]) => void) {
+  const live = telephony.status().status === 'configured';
+  if (!live) {
+    const due = dispatchDueReminders(db);
+    enqueue(due);
+    return due.length;
+  }
+  const expired = new Date(Date.parse(nowIso(db)) - 5 * 60_000).toISOString();
+  const pending = db.prepare("SELECT id, attempts FROM reminders WHERE delivery_state = 'pending' AND attempted_at < ?")
+    .all(expired) as { id: number; attempts: number }[];
+  for (const row of pending) recordReminderResult(db, row.id, row.attempts, false);
+  const due = dispatchDueReminders(db, true);
+  await Promise.all(due.map(async ({ id, toPhone, attempt }) => {
+    const result = await telephony.placeReminder({ reminderId: id, toPhone, attempt });
+    if (!result.accepted) recordReminderResult(db, id, attempt, false);
+  }));
+  return due.length;
 }
 
 export function rescheduleCaller(db: Db, callerId: number): void {
@@ -79,16 +128,23 @@ export function listReminders(db: Db) {
     + " ORDER BY CASE r.status WHEN 'scheduled' THEN 0 WHEN 'sent' THEN 1 ELSE 2 END, r.scheduled_for, r.id").all();
 }
 
-export function dispatchDueReminders(db: Db): { id: number; callerId: number; caseId: number }[] {
+type DueReminder = { id: number; callerId: number; caseId: number };
+type LiveReminder = DueReminder & { toPhone: string; attempt: number };
+export function dispatchDueReminders(db: Db, live?: false): DueReminder[];
+export function dispatchDueReminders(db: Db, live: true): LiveReminder[];
+export function dispatchDueReminders(db: Db, live = false): (DueReminder | LiveReminder)[] {
   return db.transaction(() => {
     const now = nowIso(db);
-    const due = db.prepare("SELECT * FROM reminders WHERE status = 'scheduled' AND scheduled_for <= ? ORDER BY scheduled_for,id")
-      .all(now) as Reminder[];
+    const due = db.prepare(`SELECT r.*, c.phone_contact FROM reminders r JOIN callers c ON c.id = r.caller_id
+      WHERE r.status = 'scheduled' AND r.scheduled_for <= ? ORDER BY r.scheduled_for,r.id`).all(now) as Reminder[];
     const access = db.prepare('SELECT 1 FROM callers c JOIN caller_cases a ON a.caller_id = c.id'
       + ' WHERE c.id = ? AND a.case_id = ? AND c.consent_reminders = 1 AND c.consent_spoken = 1');
     const cancel = db.prepare("UPDATE reminders SET status = 'cancelled' WHERE id = ? AND status = 'scheduled'");
     const send = db.prepare("UPDATE reminders SET status = 'sent', sent_at = ? WHERE id = ? AND status = 'scheduled'");
-    const sent: { id: number; callerId: number; caseId: number }[] = [];
+    const claim = db.prepare(`UPDATE reminders SET status = 'sent', sent_at = NULL,
+      attempts = attempts + 1, attempted_at = ?, delivery_state = 'pending', delivery_note = 'Awaiting carrier result'
+      WHERE id = ? AND status = 'scheduled' RETURNING attempts`);
+    const sent: (DueReminder | LiveReminder)[] = [];
     for (const reminder of due) {
       const next = getVerifiedNextDate(db, reminder.case_id, now);
       const withinWindow = Date.parse(now) < Date.parse(reminder.scheduled_for) + 2 * 60 * 60_000;
@@ -96,9 +152,26 @@ export function dispatchDueReminders(db: Db): { id: number; callerId: number; ca
         cancel.run(reminder.id);
         continue;
       }
-      if (send.run(now, reminder.id).changes) {
-        sent.push({ id: reminder.id, callerId: reminder.caller_id, caseId: reminder.case_id });
+      const item = { id: reminder.id, callerId: reminder.caller_id, caseId: reminder.case_id };
+      if (!live) {
+        if (send.run(now, reminder.id).changes) sent.push(item);
+        continue;
       }
+      if (!isWithinCallHoursIst(now)) {
+        const deferred = nextCallTime(now);
+        if (reminder.kind === 'date_changed' && indiaDate(deferred) <= reminder.hearing_date) {
+          db.prepare('UPDATE reminders SET scheduled_for = ? WHERE id = ?').run(deferred, reminder.id);
+        } else cancel.run(reminder.id);
+        continue;
+      }
+      const toPhone = decryptContact(reminder.phone_contact);
+      if (!toPhone) {
+        db.prepare("UPDATE reminders SET status = 'cancelled', delivery_state = 'failed', delivery_note = 'No consented call number is available' WHERE id = ?")
+          .run(reminder.id);
+        continue;
+      }
+      const attempt = claim.get(now, reminder.id) as { attempts: number } | undefined;
+      if (attempt) sent.push({ ...item, toPhone, attempt: attempt.attempts });
     }
     return sent;
   })();
