@@ -30,10 +30,11 @@ export async function transcribe(audio: Buffer, mime: string) {
   return { text: result.transcript.trim() };
 }
 
-export async function synthesize(text: string, pace = 0.9) {
+export async function synthesize(text: string, pace = 0.9, sampleRate?: 8000) {
   const safePace = Math.min(1.15, Math.max(0.65, Number.isFinite(pace) ? pace : 0.9));
   const result = await request('/text-to-speech', JSON.stringify({
     text, language_code: 'hi-IN', model: 'bulbul:v3', speaker: 'kavya', pace: safePace,
+    ...(sampleRate && { speech_sample_rate: sampleRate, output_audio_codec: 'wav' }),
   })) as { audios?: unknown };
   if (!Array.isArray(result.audios) || typeof result.audios[0] !== 'string') {
     throw new Error('Speech provider returned invalid audio');

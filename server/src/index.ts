@@ -14,6 +14,9 @@ import { callRoutes } from './routes/call.js';
 import { adminRoutes } from './routes/admin.js';
 import { statusRoutes } from './routes/status.js';
 
+if (process.env.NODE_ENV === 'production' && ['', 'tareekh-demo'].includes(process.env.ADMIN_PASSWORD?.trim() ?? '')) {
+  throw new Error('Set a non-default ADMIN_PASSWORD before starting Tareekh in production.');
+}
 const db = openDatabase();
 seedDatabase(db);
 const calls = createCallService(db);

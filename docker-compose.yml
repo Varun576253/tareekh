@@ -2,8 +2,9 @@ services:
   tareekh:
     build: .
     ports:
-      - "${TAREEKH_PORT:-8080}:8080"
+      - "127.0.0.1:${TAREEKH_PORT:-8080}:8080"
     environment:
+      NODE_ENV: development
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-tareekh-demo}"
       SARVAM_API_KEY: "${SARVAM_API_KEY:-}"
       TELEPHONY_PROVIDER: "${TELEPHONY_PROVIDER:-}"

@@ -13,10 +13,14 @@ export function callerLine(req: Request) {
 
 const kinds = ['speech', 'text', 'key', 'silence', 'end'] as const;
 
-function requestUrl(req: Request) {
-  const proto = req.get('x-forwarded-proto') || req.protocol;
-  const host = req.get('x-forwarded-host') || req.get('host') || 'localhost';
-  return `${proto}://${host}${req.originalUrl}`;
+function authorizedWebhook(req: Request) {
+  const provider = process.env.TELEPHONY_PROVIDER?.trim().toLowerCase();
+  if (!provider) return process.env.NODE_ENV !== 'production';
+  if (provider !== 'twilio') return false;
+  const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '');
+  const token = process.env.TELEPHONY_API_TOKEN?.trim() ?? '';
+  const signature = req.get('X-Twilio-Signature') ?? '';
+  return Boolean(base && verifyTwilioSignature(token, base + req.originalUrl, req.body ?? {}, signature));
 }
 
 export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
@@ -42,7 +46,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
       ))) return res.status(400).json({ error: 'Invalid call input.' });
     const trimmed = value.trim();
     let override;
-    if ((kind === 'speech' || kind === 'text') && detectIntent(trimmed) === 'unknown') {
+    if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req)) && detectIntent(trimmed) === 'unknown') {
       const classified = await classifyUnknownIntent(trimmed);
       if (classified) override = classified.intent;
     }
@@ -50,17 +54,11 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
   });
 
   router.post('/voice-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
-    const provider = process.env.TELEPHONY_PROVIDER?.trim().toLowerCase();
-    const token = process.env.TELEPHONY_API_TOKEN?.trim() ?? '';
-    if (provider === 'twilio' && token && process.env.TWILIO_VALIDATE_SIGNATURE === '1') {
-      const sig = req.get('X-Twilio-Signature') ?? '';
-      if (!verifyTwilioSignature(token, requestUrl(req), req.body ?? {}, sig)) {
-        return res.status(403).type('text/plain').send('Invalid telephony signature.');
-      }
-    }
+    if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
 
     const line = String(req.body?.CallSid || callerLine(req));
-    const fromPhone = typeof req.body?.From === 'string' ? req.body.From.trim() : '';
+    const callerNumber = req.body?.Direction === 'outbound-api' ? req.body?.To : req.body?.From;
+    const fromPhone = typeof callerNumber === 'string' ? callerNumber.trim() : '';
     const phoneHash = fromPhone ? hashPhone(fromPhone) ?? undefined : undefined;
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : String(req.body?.sessionId || '');
     const digits = typeof req.body?.Digits === 'string' ? req.body.Digits.trim() : '';
@@ -71,7 +69,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
 
     try {
       let override;
-      if (!digits && speech && detectIntent(speech) === 'unknown') {
+      if (sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
         const classified = await classifyUnknownIntent(speech);
         if (classified) override = classified.intent;
       }
@@ -83,7 +81,8 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
             ? calls.input(line, sessionId, 'speech', speech, undefined, override)
             : calls.input(line, sessionId, 'silence', '');
       const audioId = await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
-      const audioUrl = audioId ? `/api/audio/${audioId}.wav` : undefined;
+      const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
+      const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
       res.type('application/xml').send(renderVoiceXml(turn, '/api/call/voice-webhook', { audioUrl }));
     } catch (error) {
       const fallbackText = error instanceof CallError && error.status === 404
@@ -95,6 +94,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter) {
 
   router.post('/missed-call-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
     const fromPhone = typeof req.body?.From === 'string' ? req.body.From.trim() : '';
+    if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
     if (fromPhone && telephony) {
       void telephony.placeMissedCallRingback(fromPhone);
     }

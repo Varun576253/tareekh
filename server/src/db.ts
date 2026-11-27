@@ -69,8 +69,6 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
       status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','sent','cancelled')),
       attempts INTEGER NOT NULL DEFAULT 0, delivery_note TEXT, sent_at TEXT
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS live_reminder ON reminders (caller_id, case_id, hearing_date, kind)
-      WHERE status IN ('scheduled','sent');
     CREATE TABLE IF NOT EXISTS callbacks (
       id INTEGER PRIMARY KEY, caller_id INTEGER REFERENCES callers(id) ON DELETE SET NULL,
       case_id INTEGER REFERENCES cases(id), reason TEXT NOT NULL, created_at TEXT NOT NULL,
@@ -85,7 +83,6 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
     CREATE INDEX IF NOT EXISTS orders_by_case ON orders(case_id, order_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS facts_by_case ON facts(case_id, kind, superseded_at);
     CREATE INDEX IF NOT EXISTS reminders_due ON reminders(status, scheduled_for);
-    CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
     INSERT OR IGNORE INTO settings (key, value) VALUES ('clock', '${DEMO_START}');
   `);
   ensureColumn(db, 'cases', 'cnr', 'TEXT');
@@ -93,6 +90,12 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   ensureColumn(db, 'reminders', 'kind', "TEXT NOT NULL DEFAULT 'day_before'");
   ensureColumn(db, 'reminders', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'reminders', 'delivery_note', 'TEXT');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
+    CREATE UNIQUE INDEX IF NOT EXISTS live_reminder_by_kind ON reminders (caller_id, case_id, hearing_date, kind)
+      WHERE status IN ('scheduled','sent');
+    DROP INDEX IF EXISTS live_reminder;
+  `);
   return db;
 }
 
