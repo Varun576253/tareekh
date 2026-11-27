@@ -110,6 +110,8 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
     INSERT OR IGNORE INTO settings (key, value) VALUES ('clock', '${DEMO_START}');
   `);
   ensureColumn(db, 'cases', 'cnr', 'TEXT');
+  ensureColumn(db, 'cases', 'created_at', 'TEXT');
+  ensureColumn(db, 'callbacks', 'last_requested_at', 'TEXT');
   ensureColumn(db, 'call_log', 'verified_answer', 'INTEGER');
   ensureColumn(db, 'call_log', 'fallback_used', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'call_log', 'latency_ms', 'REAL');
@@ -173,8 +175,12 @@ export function verifyPin(pin: string, hash: string): boolean {
   return timingSafeEqual(scryptSync(pin, salt, 32), Buffer.from(digest, 'hex'));
 }
 
+export function usesDemoClock(): boolean {
+  return process.env.CLOCK === 'demo';
+}
+
 export function nowIso(db: Db): string {
-  if (process.env.CLOCK === 'real') return new Date().toISOString();
+  if (!usesDemoClock()) return new Date().toISOString();
   const row = db.prepare("SELECT value FROM settings WHERE key = 'clock'").get() as { value: string };
   return row.value;
 }

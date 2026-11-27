@@ -7,6 +7,7 @@ export interface AdminCase {
   cnr?: string;
   court: string;
   parties: string;
+  createdAt?: string | null;
 }
 
 export interface AdminCaller {
@@ -66,6 +67,7 @@ export interface Callback {
   caseNo?: string;
   reason: string;
   createdAt: string;
+  lastRequestedAt: string;
   status: 'open' | 'resolved';
 }
 
@@ -99,7 +101,8 @@ export interface AdminData {
   };
 }
 
-export type AdminMutation = (path: string, method: string, body: object | undefined, success: string | ((data: { triggered?: number }) => string)) => Promise<boolean>;
+export type AdminMutationResult = { id?: number; triggered?: number };
+export type AdminMutation = (path: string, method: string, body: object | undefined, success: string | ((data: AdminMutationResult) => string)) => Promise<AdminMutationResult | false>;
 
 export const factNames: Record<FactKind, string> = { next_date: 'Hearing date', direction: 'Previous order summary', document: 'Document direction', attendance: 'Personal attendance' };
 export const roleNames: Record<Role, string> = { plaintiff: 'Plaintiff', defendant: 'Defendant', family_helper: 'Authorised family helper' };

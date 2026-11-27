@@ -1,6 +1,6 @@
 import { useEffect, useRef, type FormEvent } from 'react';
 import type { CallReply } from '../api';
-import { intentLabel, type Copy, type Language } from '../i18n';
+import { copy, intentLabel, type Copy, type Language } from '../i18n';
 import { Icon } from './Icon';
 
 export interface Turn {
@@ -32,6 +32,8 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
   const scroll = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const stage = call?.stage;
+  const promptLanguage = call?.language ?? language;
+  const promptCopy = copy[promptLanguage];
   const active = stage && stage !== 'ended';
   const privateEntry = stage === 'pin';
   const placeholder = privateEntry ? t.typePin : stage === 'pick' ? t.typePick : t.typeQuestion;
@@ -85,9 +87,9 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
         </div>}
-        {stage === 'questions' && <div className="prompt-chips" role="group" aria-label={t.sayOrTap}>
-          <span className="prompt-chips-label">{t.sayOrTap}:</span>
-          {t.quickPrompts.map((prompt) => (
+        {stage === 'questions' && <div className="prompt-chips" role="group" lang={promptLanguage} aria-label={promptCopy.sayOrTap}>
+          <span className="prompt-chips-label">{promptCopy.sayOrTap}:</span>
+          {promptCopy.quickPrompts.map((prompt) => (
             <button key={prompt} className="prompt-chip" type="button" disabled={pending} onClick={() => onSubmit(prompt)}>{prompt}</button>
           ))}
         </div>}

@@ -5,7 +5,7 @@ import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 
 if (existsSync('.env')) process.loadEnvFile?.('.env');
-import { openDatabase } from './db.js';
+import { openDatabase, usesDemoClock } from './db.js';
 import { dispatchReminders } from './reminders.js';
 import { seedDatabase } from './seed.js';
 import { prewarmFixedPrompts } from './audio.js';
@@ -67,7 +67,7 @@ app.use(onError);
 
 const port = Number(process.env.PORT || 8080);
 const server = app.listen(port, '0.0.0.0', () => console.log(`Tareekh is ready at http://localhost:${port}`));
-const realClockTimer = process.env.CLOCK === 'real' ? setInterval(() => {
+const realClockTimer = !usesDemoClock() ? setInterval(() => {
   void dispatchReminders(db, telephony, calls.enqueue).catch(() => console.error('Reminder dispatch failed.'));
 }, 60_000) : undefined;
 function stop() {

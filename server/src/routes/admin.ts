@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { seedDatabase } from '../seed.js';
 import { DEMO_START } from '../db.js';
 import { decryptContact, encryptContact } from '../contacts.js';
-import { appendReviewAudit, hashPhone, hashPin, normalizePhone, nowIso, setClock, verifyPin, verifyReviewAudit } from '../db.js';
+import { appendReviewAudit, hashPhone, hashPin, normalizePhone, nowIso, setClock, usesDemoClock, verifyPin, verifyReviewAudit } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
 import { dateMentioned, indiaDate, parseDate } from '../dates.js';
 import { extractOrderDrafts } from '../extract.js';
@@ -100,7 +100,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     next();
   });
 
-  const canReset = () => process.env.DEMO_RESET === '1' && process.env.CLOCK !== 'real'
+  const canReset = () => process.env.DEMO_RESET === '1' && usesDemoClock()
     && telephony.status().status === 'unconfigured';
 
   router.post('/reset', (_req, res) => {
@@ -150,9 +150,9 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     res.json({
       clock: nowIso(db),
       canReset: canReset(),
-      realClock: process.env.CLOCK === 'real',
+      realClock: !usesDemoClock(),
       usingDefaultPassword: (process.env.ADMIN_PASSWORD || 'tareekh-demo') === 'tareekh-demo',
-      cases: db.prepare('SELECT id, case_no AS caseNo, cnr, court, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
+      cases: db.prepare('SELECT id, case_no AS caseNo, cnr, court, created_at AS createdAt, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
       callers: callers.map((caller) => ({
         ...caller, sharedPhone: !!caller.sharedPhone, consentSpoken: !!caller.consentSpoken,
         consentReminders: !!caller.consentReminders, consentAlternative: !!caller.consentAlternative,
@@ -177,8 +177,8 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined, attemptHistory: attemptHistory.all(row.id),
       })),
       callbacks: db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
-        a.reason, a.created_at AS createdAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
-        LEFT JOIN cases k ON k.id = a.case_id ORDER BY a.id DESC`).all(),
+        a.reason, a.created_at AS createdAt, COALESCE(a.last_requested_at, a.created_at) AS lastRequestedAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
+        LEFT JOIN cases k ON k.id = a.case_id ORDER BY lastRequestedAt DESC, a.id DESC`).all(),
       telephony: telephony.status(),
       audit: verifyReviewAudit(db),
       metrics: {
@@ -267,12 +267,32 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     res.json({ ok: true });
   });
 
+  router.post('/cases', (req, res) => {
+    const { caseNo, cnr, court, plaintiff, defendant } = req.body ?? {};
+    const number = clean(caseNo, 100, 'the case number').replace(/\s+/gu, ' ');
+    const courtName = clean(court, 160, 'the court name');
+    const plaintiffName = clean(plaintiff, 150, 'the plaintiff name');
+    const defendantName = clean(defendant, 150, 'the defendant name');
+    const reference = typeof cnr === 'string' ? cnr.trim().toUpperCase() : cnr;
+    check(reference === undefined || reference === '' || (typeof reference === 'string' && /^[A-Z0-9]{16}$/u.test(reference)),
+      'Enter a 16-character CNR using letters and digits.');
+    const created = db.transaction(() => {
+      check(!db.prepare('SELECT 1 FROM cases WHERE case_no = ? COLLATE NOCASE').get(number), 'This case number already exists.', 409);
+      if (reference) {
+        check(!db.prepare('SELECT 1 FROM cases WHERE cnr = ? COLLATE NOCASE').get(reference), 'This CNR already exists.', 409);
+      }
+      return db.prepare('INSERT INTO cases (case_no, cnr, court, plaintiff, defendant, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(number, reference || null, courtName, plaintiffName, defendantName, nowIso(db));
+    }).immediate();
+    res.status(201).json({ id: Number(created.lastInsertRowid) });
+  });
+
   router.post('/orders', (req, res) => {
     const { caseId, orderDate, rawText } = req.body ?? {};
     const selected = id(caseId);
     check(db.prepare('SELECT id FROM cases WHERE id = ?').get(selected), 'Case unavailable.', 404);
     const recorded = date(orderDate, 'order date');
-    check(recorded <= indiaDate(nowIso(db)), 'Order date is later than the demo clock.');
+    check(recorded <= indiaDate(nowIso(db)), 'The order date cannot be in the future.');
     const created = db.transaction(() => {
       const result = db.prepare('INSERT INTO orders (case_id, order_date, raw_text) VALUES (?, ?, ?)')
         .run(selected, recorded, clean(rawText, 9000, 'the source order'));
@@ -385,7 +405,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
   });
 
   router.post('/clock', async (req, res) => {
-    check(process.env.CLOCK !== 'real', 'The server uses the real clock.', 409);
+    check(usesDemoClock(), 'The server uses the real clock.', 409);
     const next = timestamp(req.body?.clock, 'demo clock time');
     check(next >= nowIso(db), 'The demo clock can only advance.');
     const clock = setClock(db, next);

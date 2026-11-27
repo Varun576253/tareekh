@@ -50,7 +50,7 @@ function carrier() {
 
 it('routes independent reminders to their consented numbers and retries only the failed call', async () => {
   vi.stubEnv('PHONE_CONTACT_KEY', 'a'.repeat(64));
-  vi.stubEnv('CLOCK', '');
+  vi.stubEnv('CLOCK', 'demo');
   const db = openDatabase(':memory:');
   try {
     seedDatabase(db);

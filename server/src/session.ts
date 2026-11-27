@@ -451,13 +451,21 @@ export function createCallService(db: Db) {
           .get(session.callerId, session.callerPinHash ?? '') ? session.callerId : null;
       const caseId = callerId === null ? null
         : links(callerId).find((link) => link.caseId === session.link?.caseId)?.caseId ?? null;
-      db.prepare(`
-        INSERT INTO callbacks (caller_id, case_id, reason, created_at, status)
-        SELECT ?, ?, ?, ?, 'open'
-        WHERE NOT EXISTS (
-          SELECT 1 FROM callbacks WHERE caller_id IS ? AND case_id IS ? AND reason = ? AND status = 'open'
-        )
-      `).run(callerId, caseId, reason, nowIso(db), callerId, caseId, reason);
+      const requestedAt = nowIso(db);
+      db.transaction(() => {
+        const match = db.prepare(`
+          SELECT id FROM callbacks WHERE caller_id IS ? AND case_id IS ? AND reason = ? AND status = 'open'
+          ORDER BY id DESC LIMIT 1
+        `).get(callerId, caseId, reason) as { id: number } | undefined;
+        if (match) {
+          db.prepare('UPDATE callbacks SET last_requested_at = ? WHERE id = ?').run(requestedAt, match.id);
+        } else {
+          db.prepare(`
+            INSERT INTO callbacks (caller_id, case_id, reason, created_at, last_requested_at, status)
+            VALUES (?, ?, ?, ?, ?, 'open')
+          `).run(callerId, caseId, reason, requestedAt, requestedAt);
+        }
+      }).immediate();
       session.callbackRequested = true;
     }
     if (customReason) return reply(session, prompts.callback, { answered: true, event: 'callback' });

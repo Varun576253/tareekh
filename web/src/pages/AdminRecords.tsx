@@ -2,7 +2,7 @@ import { useAdminText } from '../i18n';
 import { useRef, useState, type FormEvent } from 'react';
 import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
-import { factNames, futureDate, reviewExpiry, roleNames, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
+import { factNames, futureDate, reviewExpiry, roleNames, type AdminCase, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
 
 interface OrderSuggestion {
   date?: { value: string; quote: string };
@@ -156,9 +156,60 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
 export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
   const [chosenCase, setChosenCase] = useState(data.cases[0]?.id);
+  const [addingCase, setAddingCase] = useState(false);
+  const current = data.cases.find((item) => item.id === chosenCase) ?? data.cases[0];
+
+  async function addCase(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = Object.fromEntries(new FormData(form));
+    const result = await mutate('/cases', 'POST', fields, t("Case record saved. You can now add a court order."));
+    if (result && result.id) {
+      setChosenCase(result.id);
+      setAddingCase(false);
+    }
+  }
+
+  return (
+    <div className="admin-stack">
+      <section className="card admin-card admin-stack" aria-labelledby="case-selector-title">
+        <div className="suggest-row">
+          <h2 id="case-selector-title">{t("Case records")}</h2>
+          <button type="button" className="button secondary-button" aria-expanded={addingCase} aria-controls={addingCase ? 'create-case-form' : undefined}
+            data-testid="show-add-case" onClick={() => setAddingCase(!addingCase)}>
+            <Icon name="plus" size={17} />{t("Add a case record")}
+          </button>
+        </div>
+        {addingCase && <form className="admin-form" id="create-case-form" onSubmit={(event) => void addCase(event)}>
+          <p className="field-help">{t("Start with the case details, then add the court order for review.")}</p>
+          <div className="form-grid">
+            <label>{t("Case number")}<input required name="caseNo" maxLength={100} /></label>
+            <label>{t("CNR (optional)")}<input name="cnr" maxLength={16} pattern="[A-Za-z0-9]{16}" autoCapitalize="characters" /></label>
+            <label className="full-width">{t("Court")}<input required name="court" maxLength={160} /></label>
+            <label>{t("Plaintiff")}<input required name="plaintiff" maxLength={150} /></label>
+            <label>{t("Defendant")}<input required name="defendant" maxLength={150} /></label>
+          </div>
+          <button className="button primary-button" disabled={busy} type="submit" data-testid="save-case">{t("Save case record")}</button>
+        </form>}
+        {current ? <div className="case-select-card">
+          <div>
+            <p>{current.court} · {current.parties}{current.cnr ? ' · CNR ' + current.cnr : ''}</p>
+            {current.createdAt && <p>{t("Added (IST)")} · <time dateTime={current.createdAt}>{formatDate(current.createdAt, 'en', true)}</time></p>}
+          </div>
+          <label htmlFor="admin-case-select">{t("Case number")}</label>
+          <select id="admin-case-select" data-testid="admin-case-select" value={current.id} onChange={(event) => setChosenCase(Number(event.target.value))}>
+            {data.cases.map(({ id, caseNo }) => <option value={id} key={id}>{caseNo}</option>)}
+          </select>
+        </div> : <p className="admin-empty">{t("No case records yet. Add a case to get started.")}</p>}
+      </section>
+      {current && <CaseDetails key={current.id} current={current} data={data} mutate={mutate} busy={busy} />}
+    </div>
+  );
+}
+
+function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data: AdminData; mutate: AdminMutation; busy: boolean }) {
+  const t = useAdminText();
   const [chosenOrder, setChosenOrder] = useState<number>();
-  const current = data.cases.find((item) => item.id === chosenCase);
-  if (!current) return <div className="card admin-card"><p>{t("No synthetic cases found.")}</p></div>;
   const orders = data.orders.filter((order) => order.caseId === current.id).sort((a, b) => b.id - a.id);
   const order = orders.find(({ id }) => id === chosenOrder) ?? orders[0];
   const facts = data.facts.filter((fact) => fact.caseId === current.id);
@@ -169,7 +220,7 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    if (await mutate('/orders', 'POST', { caseId: current!.id, orderDate: fields.get('orderDate'), rawText: fields.get('rawText') }, 'Order saved for review. Add facts before approving.')) {
+    if (await mutate('/orders', 'POST', { caseId: current.id, orderDate: fields.get('orderDate'), rawText: fields.get('rawText') }, 'Order saved for review. Add facts before approving.')) {
       form.reset();
       setChosenOrder(undefined);
     }
@@ -178,7 +229,7 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
   function correctDate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    void mutate(`/cases/${current!.id}/date`, 'POST', {
+    void mutate(`/cases/${current.id}/date`, 'POST', {
       hearingDate: fields.get('hearingDate'), reviewer: fields.get('reviewer'),
       expiresAt: reviewExpiry(String(fields.get('expiresAt'))), reason: fields.get('reason'),
     }, 'Date correction saved. Obsolete reminders were cancelled and eligible reminders were rescheduled.');
@@ -194,15 +245,6 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
 
   return (
     <div className="admin-stack">
-      <section className="card admin-card case-select-card" aria-labelledby="case-selector-title">
-        <div><h2 id="case-selector-title">{t("Case records")}</h2><p>{current.court} · {current.parties}{current.cnr ? ` · CNR ${current.cnr}` : ''}</p></div>
-        <label htmlFor="admin-case-select">{t("Case number")}</label>
-        <select id="admin-case-select" data-testid="admin-case-select" value={current.id}
-          onChange={(event) => { setChosenCase(Number(event.target.value)); setChosenOrder(undefined); }}>
-          {data.cases.map(({ id, caseNo }) => <option value={id} key={id}>{caseNo}</option>)}
-        </select>
-      </section>
-
       <div className="admin-two-columns records-grid">
         <section className="card admin-card" aria-labelledby="correction-heading">
           <div className="admin-card-heading"><span className="heading-icon"><Icon name="calendar" /></span><div><h2 id="correction-heading">{t("Correct a hearing date")}</h2><p>{t("Save a verified correction and update pending reminders.")}</p></div></div>

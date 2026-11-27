@@ -78,10 +78,10 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
   return <section className="card admin-card" aria-labelledby="callbacks-heading">
     <div className="admin-card-heading"><span className="heading-icon"><Icon name="phone" /></span><div><h2 id="callbacks-heading">{t("Volunteer callback queue")}</h2><p>{t("Follow up when a caller asks for help or needs to verify a record.")}</p></div></div>
     {data.callbacks.length ? <div className="table-scroll"><table className="admin-table" data-testid="callbacks-table">
-      <thead><tr><th>{t("Caller")}</th><th>{t("Case")}</th><th>{t("Reason")}</th><th>{t("Requested (IST)")}</th><th>{t("Status")}</th><th>{t("Action")}</th></tr></thead>
+      <thead><tr><th>{t("Caller")}</th><th>{t("Case")}</th><th>{t("Reason")}</th><th>{t("Last requested (IST)")}</th><th>{t("Status")}</th><th>{t("Action")}</th></tr></thead>
       <tbody>{data.callbacks.map((row) => <tr key={row.id}>
         <th scope="row">{row.callerName || t("Unidentified caller")}</th><td>{row.caseNo || '—'}</td><td>{row.reason.replaceAll('_', ' ')}</td>
-        <td>{formatDate(row.createdAt, 'en', true)}</td><td><StatusBadge status={row.status} /></td>
+        <td><time dateTime={row.lastRequestedAt} title={row.lastRequestedAt}>{formatDate(row.lastRequestedAt, 'en', 'seconds')}</time></td><td><StatusBadge status={row.status} /></td>
         <td><div className="inline-actions">
           {row.status === 'open' && <button className="button secondary-button" type="button" disabled={busy} data-testid={`callback-call-${row.id}`}
             onClick={() => void mutate(`/callbacks/${row.id}/call`, 'POST', {}, t("Carrier accepted the callback. The volunteer phone will ring first."))}>{t("Call now")}</button>}

@@ -53,11 +53,11 @@ export interface Status {
   clock: string;
 }
 
-export function formatDate(value: string, language: 'en' | 'hi' = 'en', withTime = false) {
+export function formatDate(value: string, language: 'en' | 'hi' = 'en', withTime: boolean | 'seconds' = false) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.valueOf())) return '—';
   return new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {
     timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric',
-    ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {}),
+    ...(withTime ? { hour: 'numeric', minute: '2-digit', ...(withTime === 'seconds' && { second: '2-digit' }) } : {}),
   }).format(date);
 }

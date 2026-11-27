@@ -6,7 +6,7 @@ import { LiveCallPanel, useLiveTurns } from '../components/LiveCallPanel';
 import { AdminCallbacks, AdminReminders, TestClock } from './AdminActivity';
 import { AdminCallers } from './AdminCallers';
 import { AdminRecords, StatusBadge } from './AdminRecords';
-import type { AdminData, AdminMutation } from './adminTypes';
+import type { AdminData, AdminMutation, AdminMutationResult } from './adminTypes';
 
 const sections = [
   ['overview', 'Overview', 'grid'], ['live', 'Live call', 'signal'], ['cases', 'Case records', 'document'],
@@ -26,6 +26,7 @@ export function Admin({ status }: { status: Status | null }) {
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
+  const mutationVersion = useRef(0);
 
   function logout() {
     setConfirmReset(false);
@@ -42,11 +43,36 @@ export function Admin({ status }: { status: Status | null }) {
 
   useEffect(() => {
     if (!token) return;
-    let current = true;
-    api<AdminData>('/admin', {}, token)
-      .then((next) => { if (current) setData(next); })
-      .catch((error: unknown) => { if (current) fail(error); });
-    return () => { current = false; };
+    const controller = new AbortController();
+    let fetching = false;
+    let loaded = false;
+
+    async function refresh() {
+      if (locked.current || fetching || document.hidden) return;
+      fetching = true;
+      const version = mutationVersion.current;
+      try {
+        const next = await api<AdminData>('/admin', { signal: controller.signal }, token);
+        if (!controller.signal.aborted && !locked.current && version === mutationVersion.current) {
+          loaded = true;
+          setData(next);
+        }
+      } catch (error) {
+        if (!controller.signal.aborted && version === mutationVersion.current
+          && (!loaded || (error instanceof ApiError && error.status === 401))) fail(error);
+      } finally {
+        fetching = false;
+      }
+    }
+
+    void refresh();
+    const timer = window.setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
   }, [token]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
@@ -72,18 +98,19 @@ export function Admin({ status }: { status: Status | null }) {
 
   const mutate: AdminMutation = async (path, method, body, success) => {
     if (locked.current) return false;
+    mutationVersion.current++;
     locked.current = true;
     setNotice(undefined);
     setBusy(true);
     try {
-      const result = await api<{ triggered?: number }>(`/admin${path}`, { method, body: body && JSON.stringify(body) }, token);
+      const result = await api<AdminMutationResult>(`/admin${path}`, { method, body: body && JSON.stringify(body) }, token);
       try {
         setData(await api<AdminData>('/admin', {}, token));
         setNotice({ type: 'success', message: typeof success === 'function' ? success(result) : success });
       } catch {
         setNotice({ type: 'error', message: t("The change was saved, but the view could not refresh. Reload the page for the latest records.") });
       }
-      return true;
+      return result;
     } catch (error) {
       fail(error);
       return false;

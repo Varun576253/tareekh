@@ -20,7 +20,7 @@ services:
       PHONE_HASH_SALT: "${PHONE_HASH_SALT:-}"
       PHONE_CONTACT_KEY: "${PHONE_CONTACT_KEY:-}"
       VOLUNTEER_PHONE: "${VOLUNTEER_PHONE:-}"
-      CLOCK: "${CLOCK:-demo}"
+      CLOCK: "${CLOCK:-real}"
       DEMO_RESET: "${DEMO_RESET:-1}"
     volumes:
       - tareekh-data:/app/data
