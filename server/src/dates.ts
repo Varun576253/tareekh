@@ -26,7 +26,7 @@ export function parseDate(text: string): string | null {
   if (iso) return canonicalDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const dayFirst = normalized.match(/^(\d{1,2})([./-])(\d{1,2})\2(\d{4})$/u);
   if (dayFirst) return canonicalDate(Number(dayFirst[4]), Number(dayFirst[3]), Number(dayFirst[1]));
-  const dayNamed = normalized.match(/^(\d{1,2})\s+([\p{L}\p{M}]+)\s+(\d{4})$/u);
+  const dayNamed = normalized.match(/^(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([\p{L}\p{M}]+),?\s+(\d{4})$/iu);
   const monthNamed = normalized.match(/^([\p{L}\p{M}]+)\s+(\d{1,2}),?\s+(\d{4})$/u);
   if (!dayNamed && !monthNamed) return null;
   const monthName = (dayNamed ? dayNamed[2] : monthNamed![1]).toLowerCase();
@@ -39,7 +39,7 @@ export function parseDate(text: string): string | null {
 
 export function dateMentioned(text: string, iso: string): boolean {
   const candidates = latinDigits(text).match(
-    /(?<![\p{L}\d])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}\s+[\p{L}\p{M}]+\s+\d{4}|[\p{L}\p{M}]+\s+\d{1,2},?\s+\d{4})(?![\p{L}\d])/gu,
+    /(?<![\p{L}\d])(?:\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[\p{L}\p{M}]+,?\s+\d{4}|[\p{L}\p{M}]+\s+\d{1,2},?\s+\d{4})(?![\p{L}\d])/giu,
   );
   return candidates?.some((candidate) => parseDate(candidate) === iso) ?? false;
 }

@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hashPhone, openDatabase, setClock } from '../src/db.js';
 import { extractOrderDrafts } from '../src/extract.js';
 import { dispatchDueReminders, scheduleDateChangedAlert } from '../src/reminders.js';
+import { readFileSync } from 'node:fs';
+import { dateMentioned } from '../src/dates.js';
 import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
 import { renderRejectXml, renderVoiceXml, verifyTwilioSignature } from '../src/telephony.js';
@@ -197,5 +199,12 @@ describe('call turns', () => {
     const evidence = extractOrderDrafts('Counsel present. Fixed for DE on 21.12.2026.');
     expect(evidence.date?.value).toBe('2026-12-21');
     expect(evidence.direction?.quote).toBe('Fixed for DE on 21.12.2026.');
+    const excerpts: { text: string; hearingDate: string | null }[] =
+      JSON.parse(readFileSync(new URL('order-excerpts.json', import.meta.url), 'utf8'));
+    for (const { text, hearingDate } of excerpts) {
+      const draft = extractOrderDrafts(text).date;
+      expect(draft?.value ?? null).toBe(hearingDate);
+      if (draft) expect(dateMentioned(draft.quote, draft.value)).toBe(true);
+    }
   });
 });

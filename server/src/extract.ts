@@ -7,7 +7,7 @@ export type OrderDraftSuggestion = {
   direction?: { text: string; gloss: string; quote: string };
 };
 
-const englishDate = /\b(?:List(?:ed)?|Put\s+up|Fixed(?:\s+for\s+(?:PE|DE))?|Adjourned|Posted|Next\s+date)\s+(?:on|for|to)\s+(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2})(?!\d)\.?/giu;
+const englishDate = /\b(?:List(?:ed)?|Put\s+up|Fixed(?:\s+for\s+(?:PE|DE))?|Adjourned|Posted|Next\s+date)\s+(?:on|for|to)\s+(?:the\s+date\s+fixed\s+i\.e\.\s*)?(\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[A-Za-z]+,?\s+\d{4})(?!\d)\.?/giu;
 const hindiDate = /दिनांक\s+([0-9०-९]{1,2}[./-][0-9०-९]{1,2}[./-][0-9०-९]{4}|[0-9०-९]{4}-[0-9०-९]{2}-[0-9०-९]{2})\s*(?:को\s+)?(?:पेश|नियत)\s*(?:हो|है|की\s+जाती\s+है)?/gu;
 
 export function extractOrderDrafts(rawText: string): OrderDraftSuggestion {

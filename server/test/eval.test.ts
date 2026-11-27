@@ -72,6 +72,12 @@ it('checks 30 reviewed question and record pairs for critical factual errors', (
       '',
       'Run `npm run evaluate -- orders <private-json-file>` on an array of objects with `text` and `hearingDate` (YYYY-MM-DD or null). Add `attendance` as `plaintiff` or `defendant` and `document` as an object with `role`, `action` (`file` or `bring`), `name` as it appears in the order, and `certified` (true or false). Set a field to null when the order contains no unambiguous directive of that type. Omit optional fields if they were not annotated. The scorer reports separate precision and recall for hearing dates, documents and personal attendance. Keep primary documents and case identifiers out of Git.',
       '',
+      '### Published excerpts',
+      '',
+      'Five short order-sheet excerpts reproduced in Allahabad High Court decisions exercise the date parser. The extractor found the date in all four dated excerpts and returned no date for the one that referred to a date already fixed without stating it. These excerpts do not measure document or attendance extraction. The planned 20–30 complete orders remain to be evaluated.',
+      '',
+      'Reproduce with `npm run evaluate -- orders server/test/order-excerpts.json`. The excerpts follow the order of these sources, with two from the first decision. [Court translation, page 5 and paragraph 24](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=28880), [execution order, paragraph 6](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=44800), [transfer order, page 28](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=6431), [civil revision, page 21](https://elegalix.allahabadhighcourt.in/elegalix/WebDownloadOriginalHCJudgmentDocument.do?translatedJudgmentID=50590).',
+      '',
     ].join('\n'));
     expect(results).toHaveLength(30);
     expect(critical.map((item) => ({ question: item.question, errors: item.errors }))).toEqual([]);
