@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { buildAnswer, buildCourtInfoAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
+import { buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
 import { nowIso, verifyPin } from './db.js';
 import type { Db, Role } from './db.js';
+import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin } from './numbers.js';
@@ -17,6 +18,8 @@ type Confirmation = { type: 'case'; choice: number } | { type: 'intent'; intent:
 interface Session {
   id: string;
   line: string;
+  lockKey: string;
+  phoneHash?: string;
   stage: Stage;
   digits: string;
   wrongPins: number;
@@ -42,9 +45,10 @@ interface Turn extends Prompt {
   pace?: number;
   caseLabel?: string;
   court?: string;
+  dialNumber?: string;
   source?: ReturnType<typeof buildAnswer>['source'];
   cases?: { number: number; label: string }[];
-  event?: 'reminder' | 'callback' | 'missed_call';
+  event?: 'reminder' | 'callback' | 'missed_call' | 'transfer_15100';
 }
 
 const prompts = {
@@ -55,6 +59,10 @@ const prompts = {
   missedCall: {
     text: 'नमस्ते। आपने तारीख़ पर मिस्ड कॉल दिया था। जानकारी सुनने के लिए अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
     gloss: 'Namaste. Aapne Tareekh par missed call diya tha. Jaankari sunne ke liye apna chaar ank ka PIN boliye ya keypad par dabaiye.',
+  },
+  dateChanged: {
+    text: 'नमस्ते। आपकी सुनवाई की तारीख़ बदल गई है। नई तारीख़ सुनने के लिए अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
+    gloss: 'Namaste. Aapki sunwai ki tareekh badal gayi hai. Nayi tareekh sunne ke liye apna chaar ank ka PIN boliye ya keypad par dabaiye.',
   },
   reminder: {
     text: 'नमस्ते। यह तारीख़ की याद दिलाने वाली कॉल है। जानकारी सुनने के लिए अपना चार अंक का पिन बोलिए या कीपैड पर दबाइए।',
@@ -97,8 +105,24 @@ const prompts = {
     gloss: 'Apna poora PIN keypad par dabaaiye. Madad chahiye to callback boliye.',
   },
   advice: {
-    text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
-    gloss: 'Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Swayamsevak se baat karne ke liye zero dabaaiye.',
+    text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए, या 8 दबाइए, मैं जोड़ देती हूँ।',
+    gloss: 'Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Muft kaanooni sahayata ke liye 15100 par call kijiye, ya 8 dabaaiye, main jod deti hoon.',
+  },
+  legalAid: {
+    text: 'मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए। मैं आपको 15100 से जोड़ रही हूँ।',
+    gloss: 'Muft kaanooni sahayata ke liye 15100 par call kijiye. Main aapko 15100 se jod rahi hoon.',
+  },
+  safetyMoney: {
+    text: 'तारीख़ या अदालत कभी फ़ोन पर पैसे या ओटीपी नहीं माँगती। किसी को पैसे या ओटीपी मत दीजिए। मदद के लिए शून्य दबाइए।',
+    gloss: 'Tareekh ya court kabhi phone par paise ya OTP nahin maangta. Kisi ko paise ya OTP mat dijiye. Madad ke liye zero dabaaiye.',
+  },
+  safetyThreat: {
+    text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी 112 पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
+    gloss: 'Agar aapko dhamki mil rahi hai ya khatra hai, to abhi 112 par call kijiye. Swayamsevak se baat karne ke liye zero dabaaiye.',
+  },
+  glossaryUnknown: {
+    text: 'इस शब्द की जानकारी शब्दकोश में नहीं मिली। कृपया शब्द फिर से बोलिए या अपने वकील से पक्का कीजिए।',
+    gloss: 'Is shabd ki jaankari shabdkosh mein nahi mili. Kripya shabd phir se boliye ya apne vakil se pakka kijiye.',
   },
   callback: {
     text: 'आपकी मदद का अनुरोध दर्ज हो गया है। स्वयंसेवक इसे देखेंगे।',
@@ -112,7 +136,7 @@ const prompts = {
 
 const questions: Record<string, Intent> = {
   '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
-  '9': 'repeat', '0': 'callback', '#': 'end',
+  '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
 };
 const confirmationLabels: Partial<Record<Intent, Prompt>> = {
   next_date: { text: 'अगली तारीख़', gloss: 'Agli tareekh' },
@@ -121,13 +145,15 @@ const confirmationLabels: Partial<Record<Intent, Prompt>> = {
   attendance: { text: 'ख़ुद हाज़िर होने की बात', gloss: 'Khud haazir hone ki baat' },
   summary: { text: 'पूरी जानकारी', gloss: 'Poori jaankari' },
   court_info: { text: 'अदालत की जानकारी', gloss: 'Adaalat ki jaankari' },
+  glossary: { text: 'कानूनी शब्द का मतलब', gloss: 'Kaanooni shabd ka matlab' },
+  legal_aid: { text: '15100 कानूनी सहायता', gloss: '15100 kaanooni sahayata' },
 };
 
 function isQuestion(intent: Intent): intent is AnswerIntent {
   return intent === 'next_date' || intent === 'last_order' || intent === 'documents' || intent === 'attendance';
 }
 
-class CallError extends Error {
+export class CallError extends Error {
   constructor(public readonly status: number, message: string) {
     super(message);
   }
@@ -165,9 +191,12 @@ export function createCallService(db: Db) {
     }
   }
 
-  function start(line: string, options: boolean | { reminder?: boolean; missedCall?: boolean } = false) {
-    const reminder = typeof options === 'boolean' ? options : Boolean(options.reminder);
+  function start(line: string, options: boolean | { reminder?: boolean; reminderId?: number; missedCall?: boolean; phoneHash?: string } = false) {
+    const reminder = typeof options === 'boolean' ? options : Boolean(options.reminder || options.reminderId);
+    const reminderId = typeof options === 'object' ? options.reminderId : undefined;
     const missedCall = typeof options === 'object' && Boolean(options.missedCall) && !reminder;
+    const phoneHash = typeof options === 'object' ? options.phoneHash : undefined;
+    const lockKey = phoneHash ? `phone:${phoneHash}` : line;
     const now = Date.now();
     for (const [id, previous] of sessions) {
       if (now - previous.touched > expiry) sessions.delete(id);
@@ -177,17 +206,43 @@ export function createCallService(db: Db) {
     }
     if (sessions.size >= 1000) throw new CallError(503, 'The call simulator is busy. Please try again.');
     cleanIncoming();
-    const locked = (attempts.get(line)?.count ?? 0) >= 3;
-    const selected = reminder && !locked ? incoming.shift() : undefined;
+    const locked = (attempts.get(lockKey)?.count ?? 0) >= 3;
+    let selected: Reminder | undefined;
+    let reminderKind = 'day_before';
+    if (reminder && !locked) {
+      if (reminderId !== undefined) {
+        const idx = incoming.findIndex((item) => item.id === reminderId);
+        if (idx >= 0) selected = incoming.splice(idx, 1)[0];
+        else {
+          const row = db.prepare('SELECT id, caller_id AS callerId, case_id AS caseId, kind FROM reminders WHERE id = ?')
+            .get(reminderId) as (Reminder & { kind: string }) | undefined;
+          if (row && hasAccess(row)) {
+            selected = { id: row.id, callerId: row.callerId, caseId: row.caseId };
+            reminderKind = row.kind;
+          }
+        }
+      } else {
+        selected = incoming.shift();
+      }
+      if (selected) {
+        const meta = db.prepare('SELECT kind FROM reminders WHERE id = ?').get(selected.id) as { kind: string } | undefined;
+        if (meta?.kind) reminderKind = meta.kind;
+      }
+    }
     if (reminder && !locked && !selected) throw new CallError(404, 'There is no pending reminder.');
     const session: Session = {
-      id: randomUUID(), line, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
+      id: randomUUID(), line, lockKey, phoneHash, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
       unheard: 0, silences: 0, touched: now, reminder: selected,
     };
     sessions.set(session.id, session);
+    const startPrompt = session.stage === 'locked'
+      ? prompts.locked
+      : selected
+        ? (reminderKind === 'date_changed' ? prompts.dateChanged : prompts.reminder)
+        : missedCall ? prompts.missedCall : prompts.welcome;
     return reply(
       session,
-      session.stage === 'locked' ? prompts.locked : selected ? prompts.reminder : missedCall ? prompts.missedCall : prompts.welcome,
+      startPrompt,
       selected ? { event: 'reminder' } : missedCall ? { event: 'missed_call' } : {},
     );
   }
@@ -274,25 +329,26 @@ export function createCallService(db: Db) {
     session.digits = '';
     const pin = parsePin(value);
     if (!pin) return reply(session, prompts.shortPin);
-    const previous = attempts.get(session.line);
+    const previous = attempts.get(session.lockKey);
     const count = previous && previous.until > Date.now() ? previous.count : 0;
     if (count >= 3) {
       session.stage = 'locked';
       return reply(session, prompts.locked);
     }
-    const callers = db.prepare('SELECT id, pin_hash FROM callers ORDER BY id').all() as {
-      id: number; pin_hash: string;
-    }[];
+    const callers = session.phoneHash
+      ? db.prepare('SELECT id, pin_hash FROM callers WHERE phone_hash = ? ORDER BY id').all(session.phoneHash) as { id: number; pin_hash: string }[]
+      : db.prepare('SELECT id, pin_hash FROM callers ORDER BY id').all() as { id: number; pin_hash: string }[];
     let matched: typeof callers[number] | undefined;
     for (const caller of callers) {
       if (verifyPin(pin, caller.pin_hash)) matched = caller;
     }
     if (matched === undefined || (session.reminder && session.reminder.callerId !== matched.id)) {
-      attempts.set(session.line, { count: count + 1, until: Date.now() + pinWindow });
+      const windowMs = session.phoneHash ? 15 * 60_000 : pinWindow;
+      attempts.set(session.lockKey, { count: count + 1, until: Date.now() + windowMs });
       if (++session.wrongPins >= 3 || count >= 2) session.stage = 'locked';
       return reply(session, session.stage === 'locked' ? prompts.locked : prompts.wrongPin);
     }
-    attempts.delete(session.line);
+    attempts.delete(session.lockKey);
     session.callerId = matched.id;
     session.callerPinHash = matched.pin_hash;
     if (!speakAllowed(session)) {
@@ -326,19 +382,38 @@ export function createCallService(db: Db) {
     const contact = row?.lawyer_contact?.trim();
     if (!contact) return logged(session, 'advice', reply(session, prompts.advice, { answered: false }));
     return logged(session, 'advice', reply(session, {
-      text: `मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। आपका दर्ज कानूनी सहायता संपर्क: ${contact}। स्वयंसेवक से बात करने के लिए शून्य दबाइए।`,
-      gloss: `Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Aapka darj kaanooni sahayata sampark: ${contact}. Swayamsevak se baat karne ke liye zero dabaaiye.`,
+      text: `मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए, या 8 दबाइए, मैं जोड़ देती हूँ। (${contact})`,
+      gloss: `Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Muft kaanooni sahayata ke liye 15100 par call kijiye, ya 8 dabaaiye, main jod deti hoon. (${contact})`,
     }, { answered: false }));
   }
 
-  function resolveIntent(session: Session, intent: Intent) {
+  function resolveIntent(session: Session, intent: Intent, rawValue = '') {
     if (intent === 'callback') return callback(session);
-    if (intent === 'menu') return logged(session, 'menu', reply(session, prompts.menu, { answered: true }));
+    if (intent === 'safety_money') return logged(session, 'safety_money', reply(session, prompts.safetyMoney, { answered: true }));
+    if (intent === 'safety_threat') return logged(session, 'safety_threat', reply(session, prompts.safetyThreat, { answered: true }));
+    if (intent === 'legal_aid') {
+      return logged(session, 'legal_aid', reply(session, prompts.legalAid, {
+        answered: true, dialNumber: '15100', event: 'transfer_15100',
+      }));
+    }
+    if (intent === 'glossary') {
+      const entry = lookupGlossaryTerm(rawValue);
+      if (!entry) return logged(session, 'glossary', reply(session, prompts.glossaryUnknown, { answered: false }));
+      return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss }, { answered: true }));
+    }
+    if (intent === 'menu' || intent === 'affirm') return logged(session, intent, reply(session, prompts.menu, { answered: true }));
     if (intent === 'slower') {
       const target = session.lastIntent;
       if (target) {
-        const turn = answer(session, target, true);
-        return { ...turn, intent: 'slower' as const, pace: 0.75 };
+        const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
+        if (!speakAllowed(session) || !link) return reply(session, prompts.restricted);
+        if (link.scope === 'next_date' && target !== 'next_date') {
+          return logged(session, 'slower', reply(session, prompts.limited, { answered: false, pace: 0.75 }));
+        }
+        const short = buildShortAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent: target });
+        return logged(session, 'slower', reply(session, short, {
+          answered: short.answered, source: short.source, pace: 0.75,
+        }));
       }
       return logged(session, 'slower', reply(session, {
         text: `ठीक है, मैं धीरे बोलती हूँ। ${prompts.menu.text}`,
@@ -356,14 +431,14 @@ export function createCallService(db: Db) {
     return logged(session, 'unknown', askAgain(session));
   }
 
-  function input(line: string, id: string, kind: Kind, value: string, confidence?: number): Turn {
+  function input(line: string, id: string, kind: Kind, value: string, confidence?: number, overrideIntent?: Intent): Turn {
     const session = sessions.get(id);
     if (!session || session.line !== line || Date.now() - session.touched > expiry) {
       throw new CallError(404, 'This call has expired. Start a new call.');
     }
     session.touched = Date.now();
     if (session.stage === 'ended') return reply(session, prompts.ended);
-    const intent = kind === 'key' ? questions[value] ?? 'unknown' : detectIntent(value);
+    const intent = overrideIntent ?? (kind === 'key' ? questions[value] ?? 'unknown' : detectIntent(value));
     if (kind === 'end' || (kind === 'key' && value === '#') || intent === 'end') {
       session.stage = 'ended';
       session.digits = '';
@@ -372,6 +447,9 @@ export function createCallService(db: Db) {
     if (kind === 'silence') return reply(session, ++session.silences === 1 ? prompts.unsure
       : session.stage === 'pin' ? prompts.pinKeys : prompts.keys);
     session.silences = 0;
+    if (intent === 'safety_money' || intent === 'safety_threat' || intent === 'legal_aid') {
+      return resolveIntent(session, intent, value);
+    }
     if (session.stage === 'locked') return intent === 'callback' ? callback(session) : reply(session, prompts.locked);
 
     const uncertain = kind === 'speech' && confidence !== undefined && confidence < 0.55;
@@ -384,7 +462,7 @@ export function createCallService(db: Db) {
 
     const confirmation = session.confirmation;
     session.confirmation = undefined;
-    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|हाँ जी|sahi|सही)[.!?।]*$/i.test(value.trim());
+    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही)[.!?।]*$/i.test(value.trim());
     const denied = /^(?:no|nahi|nahin|नहीं|नही)[.!?।]*$/i.test(value.trim());
     if (confirmation && (uncertain || denied)) return askAgain(session);
 
@@ -413,7 +491,7 @@ export function createCallService(db: Db) {
       return reply(session, { text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
     }
     if (picked !== 'unknown') session.unheard = 0;
-    return resolveIntent(session, picked);
+    return resolveIntent(session, picked, value);
   }
 
   return {

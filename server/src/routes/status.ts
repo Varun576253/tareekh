@@ -1,4 +1,5 @@
 import express, { Router } from 'express';
+import { getCachedAudio } from '../audio.js';
 import type { Db } from '../db.js';
 import { nowIso } from '../db.js';
 import { sarvamStatus, synthesize, transcribe } from '../sarvam.js';
@@ -28,6 +29,11 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   }));
   router.get('/telephony/status', (_req, res) => res.json(telephony.status()));
   router.get('/reminders/incoming', (_req, res) => res.json({ pending: calls.hasIncoming() }));
+  router.get('/audio/:turnId.wav', (req, res) => {
+    const wav = getCachedAudio(req.params.turnId);
+    if (!wav) return res.status(404).end();
+    res.type('audio/wav').send(wav);
+  });
 
   router.post('/voice/stt', express.raw({ type: ['audio/*', 'video/webm'], limit: '2mb' }), async (req, res) => {
     if (sarvamStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });

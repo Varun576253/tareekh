@@ -165,7 +165,8 @@ export function CallSimulator({ language, status }: { language: Language; status
       setInterim('');
       setTurns([service]);
     } else {
-      if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(reply.intent ?? ''))) setCanRepeat(true);
+      if (reply.event === 'transfer_15100') setNotice(t.transfer15100);
+      if (reply.stage === 'questions' && (reply.source || ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'glossary'].includes(reply.intent ?? ''))) setCanRepeat(true);
       setTurns((previous) => [...previous, ...(userTurn ? [userTurn] : []), service]);
     }
     play(reply, nextSlow);
@@ -210,7 +211,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     if (kind === 'text' || kind === 'key' || kind === 'end') voiceRequested.current = false;
     setNotice('');
     setPending(true);
-    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '9': 'repeat', '0': 'callback' };
+    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '8': 'legal_aid', '9': 'repeat', '0': 'callback' };
     const text = previous.stage === 'pin' ? t.privateEntered : kind === 'key' && previous.stage === 'questions' && value && keypadIntent[value]
       ? intentLabel(keypadIntent[value], language) : value;
     const meta = kind === 'speech'

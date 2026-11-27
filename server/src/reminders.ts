@@ -32,11 +32,38 @@ export function rescheduleCase(db: Db, caseId: number): void {
     }
     const members = db.prepare('SELECT a.caller_id,c.consent_reminders,c.consent_spoken FROM caller_cases a'
       + ' JOIN callers c ON c.id = a.caller_id WHERE a.case_id = ?').all(caseId) as Member[];
-    const insert = db.prepare('INSERT OR IGNORE INTO reminders(caller_id,case_id,hearing_date,scheduled_for) VALUES (?,?,?,?)');
+    const insert = db.prepare("INSERT OR IGNORE INTO reminders(caller_id,case_id,hearing_date,scheduled_for,kind) VALUES (?,?,?,?,'day_before')");
     for (const member of members) {
       if (member.consent_reminders && member.consent_spoken) insert.run(member.caller_id, caseId, hearing, scheduled);
     }
   })();
+}
+
+export function scheduleDateChangedAlert(db: Db, caseId: number): { id: number; callerId: number; caseId: number }[] {
+  return db.transaction(() => {
+    const now = nowIso(db);
+    const next = getVerifiedNextDate(db, caseId, now);
+    if (!next.ok || next.date < indiaDate(now)) return [];
+    db.prepare("UPDATE reminders SET status = 'cancelled' WHERE case_id = ? AND kind = 'date_changed' AND status = 'scheduled'").run(caseId);
+    const members = db.prepare('SELECT a.caller_id,c.consent_reminders,c.consent_spoken FROM caller_cases a'
+      + ' JOIN callers c ON c.id = a.caller_id WHERE a.case_id = ?').all(caseId) as Member[];
+    const insert = db.prepare("INSERT OR IGNORE INTO reminders(caller_id,case_id,hearing_date,scheduled_for,kind) VALUES (?,?,?,?,'date_changed')");
+    for (const member of members) {
+      if (member.consent_reminders && member.consent_spoken) insert.run(member.caller_id, caseId, next.date, now);
+    }
+    return dispatchDueReminders(db);
+  })();
+}
+
+export function isWithinCallHoursIst(iso: string): boolean {
+  const ist = new Date(Date.parse(iso) + 330 * 60_000);
+  const hour = ist.getUTCHours();
+  return hour >= 9 && hour < 20;
+}
+
+export function recordReminderDelivery(db: Db, reminderId: number, delivered: boolean, note: string): void {
+  db.prepare('UPDATE reminders SET attempts = attempts + 1, delivery_note = ?, sent_at = COALESCE(sent_at, ?) WHERE id = ?')
+    .run(note.slice(0, 200), delivered ? nowIso(db) : null, reminderId);
 }
 
 export function rescheduleCaller(db: Db, callerId: number): void {

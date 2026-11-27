@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
@@ -24,11 +24,11 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   db.pragma('journal_mode = WAL');
   db.exec(`
     CREATE TABLE IF NOT EXISTS cases (
-      id INTEGER PRIMARY KEY, case_no TEXT UNIQUE NOT NULL, court TEXT NOT NULL,
+      id INTEGER PRIMARY KEY, case_no TEXT UNIQUE NOT NULL, cnr TEXT, court TEXT NOT NULL,
       plaintiff TEXT NOT NULL, defendant TEXT NOT NULL, synthetic INTEGER NOT NULL DEFAULT 1 CHECK(synthetic = 1)
     );
     CREATE TABLE IF NOT EXISTS callers (
-      id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone_masked TEXT NOT NULL,
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone_masked TEXT NOT NULL, phone_hash TEXT,
       pin_hash TEXT NOT NULL, shared_phone INTEGER NOT NULL DEFAULT 0 CHECK(shared_phone IN (0,1)),
       consent_spoken INTEGER NOT NULL DEFAULT 0 CHECK(consent_spoken IN (0,1)),
       consent_reminders INTEGER NOT NULL DEFAULT 0 CHECK(consent_reminders IN (0,1)),
@@ -65,9 +65,11 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
     CREATE TABLE IF NOT EXISTS reminders (
       id INTEGER PRIMARY KEY, caller_id INTEGER NOT NULL REFERENCES callers(id) ON DELETE CASCADE,
       case_id INTEGER NOT NULL REFERENCES cases(id), hearing_date TEXT NOT NULL, scheduled_for TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','sent','cancelled')), sent_at TEXT
+      kind TEXT NOT NULL DEFAULT 'day_before' CHECK(kind IN ('day_before','morning','date_changed')),
+      status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','sent','cancelled')),
+      attempts INTEGER NOT NULL DEFAULT 0, delivery_note TEXT, sent_at TEXT
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS live_reminder ON reminders (caller_id, case_id, hearing_date)
+    CREATE UNIQUE INDEX IF NOT EXISTS live_reminder ON reminders (caller_id, case_id, hearing_date, kind)
       WHERE status IN ('scheduled','sent');
     CREATE TABLE IF NOT EXISTS callbacks (
       id INTEGER PRIMARY KEY, caller_id INTEGER REFERENCES callers(id) ON DELETE SET NULL,
@@ -83,9 +85,37 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
     CREATE INDEX IF NOT EXISTS orders_by_case ON orders(case_id, order_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS facts_by_case ON facts(case_id, kind, superseded_at);
     CREATE INDEX IF NOT EXISTS reminders_due ON reminders(status, scheduled_for);
+    CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
     INSERT OR IGNORE INTO settings (key, value) VALUES ('clock', '${DEMO_START}');
   `);
+  ensureColumn(db, 'cases', 'cnr', 'TEXT');
+  ensureColumn(db, 'callers', 'phone_hash', 'TEXT');
+  ensureColumn(db, 'reminders', 'kind', "TEXT NOT NULL DEFAULT 'day_before'");
+  ensureColumn(db, 'reminders', 'attempts', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'reminders', 'delivery_note', 'TEXT');
   return db;
+}
+
+function ensureColumn(db: Db, table: string, column: string, definition: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((col) => col.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+export function normalizePhone(phone: string): string | null {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  if (digits.length >= 10 && digits.length <= 15) return `+${digits}`;
+  return null;
+}
+
+export function hashPhone(phone: string): string | null {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return null;
+  const secret = process.env.PHONE_HASH_SALT || 'tareekh-synthetic-phone-salt';
+  return createHmac('sha256', secret).update(normalized).digest('hex');
 }
 
 export function hashPin(pin: string): string {
@@ -102,6 +132,7 @@ export function verifyPin(pin: string, hash: string): boolean {
 }
 
 export function nowIso(db: Db): string {
+  if (process.env.CLOCK === 'real') return new Date().toISOString();
   const row = db.prepare("SELECT value FROM settings WHERE key = 'clock'").get() as { value: string };
   return row.value;
 }

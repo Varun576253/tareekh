@@ -4,6 +4,7 @@ export type FactKind = 'next_date' | 'direction' | 'document' | 'attendance';
 export interface AdminCase {
   id: number;
   caseNo: string;
+  cnr?: string;
   court: string;
   parties: string;
 }
@@ -50,7 +51,10 @@ export interface Reminder {
   caseNo: string;
   hearingDate: string;
   scheduledFor: string;
+  kind?: string;
   status: 'scheduled' | 'sent' | 'cancelled';
+  attempts?: number;
+  deliveryNote?: string;
 }
 
 export interface Callback {
@@ -66,6 +70,7 @@ export interface Callback {
 
 export interface AdminData {
   clock: string;
+  usingDefaultPassword?: boolean;
   cases: AdminCase[];
   callers: AdminCaller[];
   orders: Order[];
@@ -77,6 +82,9 @@ export interface AdminData {
     totalTurns: number;
     answeredTurns: number;
     repeatTurns: number;
+    totalSessions?: number;
+    callbacksPer10Calls?: number;
+    reminderDeliveryRate?: number;
     byIntent: { intent: string; count: number; answered: number }[];
   };
 }

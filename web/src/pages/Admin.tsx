@@ -130,19 +130,24 @@ export function Admin({ status }: { status: Status | null }) {
           </section>
           <TestClock clock={data.clock} mutate={mutate} busy={busy} />
           {data.metrics && <section className="card admin-card" aria-labelledby="metrics-heading">
-            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="waveform" /></span><div><h2 id="metrics-heading">Call activity & grounding</h2><p>Anonymised turn counts logged without storing PINs, audio, or utterance text.</p></div></div>
+            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="waveform" /></span><div><h2 id="metrics-heading">Call activity & grounding</h2><p>Anonymised pilot metrics logged without storing PINs, audio, or utterance text.</p></div></div>
             <div className="metrics-row">
-              <div><strong>{data.metrics.totalTurns}</strong><span>Call turns</span></div>
+              <div><strong>{data.metrics.totalTurns}</strong><span>Call turns ({data.metrics.totalSessions ?? 0} calls)</span></div>
               <div><strong>{data.metrics.totalTurns ? `${Math.round((data.metrics.answeredTurns / data.metrics.totalTurns) * 100)}%` : '—'}</strong><span>Verified answer rate</span></div>
-              <div><strong>{data.metrics.repeatTurns}</strong><span>Repeat requests</span></div>
+              <div><strong>{data.metrics.callbacksPer10Calls ?? 0}</strong><span>Callbacks / 10 calls</span></div>
+              <div><strong>{data.metrics.reminderDeliveryRate ?? 0}%</strong><span>Reminders dispatched</span></div>
             </div>
             {!!data.metrics.byIntent.length && <div className="intent-chips">
               {data.metrics.byIntent.map(({ intent, count }) => <span className="admin-badge" key={intent}>{intent.replaceAll('_', ' ')}: {count}</span>)}
             </div>}
           </section>}
           <section className="card admin-card" aria-labelledby="integrations-heading">
-            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="signal" /></span><div><h2 id="integrations-heading">Integrations</h2><p>Reminder deliveries in this desk are simulated.</p></div></div>
-            <div className="integration-details"><span>Telephony <StatusBadge status={data.telephony.status} /></span><span>Sarvam <StatusBadge status={status?.sarvam.status ?? 'loading'} /></span></div>
+            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="signal" /></span><div><h2 id="integrations-heading">Integrations</h2><p>Reminder deliveries use {data.telephony.status === 'configured' ? 'live carrier dispatch' : 'simulated local queue'}.</p></div></div>
+            <div className="integration-details">
+              <span>Telephony <StatusBadge status={data.telephony.status} /></span>
+              <span>Sarvam <StatusBadge status={status?.sarvam.status ?? 'loading'} /></span>
+              {data.usingDefaultPassword && <span>Password <StatusBadge status="demo-default" /></span>}
+            </div>
           </section>
         </div>}
         {section === 'cases' && <AdminRecords data={data} mutate={mutate} busy={busy} />}

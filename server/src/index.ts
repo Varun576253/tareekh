@@ -6,6 +6,7 @@ import type { ErrorRequestHandler } from 'express';
 
 if (existsSync('.env')) process.loadEnvFile?.('.env');
 import { openDatabase } from './db.js';
+import { dispatchDueReminders, isWithinCallHoursIst, recordReminderDelivery } from './reminders.js';
 import { seedDatabase } from './seed.js';
 import { createCallService } from './session.js';
 import { createTelephony } from './telephony.js';
@@ -35,7 +36,7 @@ app.use('/api', (_req, res, next) => {
   next();
 });
 app.use('/api', express.json({ limit: '32kb' }));
-app.use('/api/call', callRoutes(calls));
+app.use('/api/call', callRoutes(calls, telephony));
 app.use('/api/admin', adminRoutes(db, calls, telephony));
 app.use('/api', statusRoutes(db, calls, telephony));
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint unavailable.' }));
@@ -58,7 +59,20 @@ app.use(onError);
 
 const port = Number(process.env.PORT || 8080);
 const server = app.listen(port, '0.0.0.0', () => console.log(`Tareekh is ready at http://localhost:${port}`));
+const realClockTimer = process.env.CLOCK === 'real' ? setInterval(async () => {
+  const due = dispatchDueReminders(db);
+  if (!due.length) return;
+  calls.enqueue(due);
+  const now = new Date().toISOString();
+  for (const item of due) {
+    const outcome = isWithinCallHoursIst(now)
+      ? await telephony.placeReminder({ reminderId: item.id, kind: 'day_before' })
+      : { delivered: false, reason: 'stub' as const };
+    recordReminderDelivery(db, item.id, outcome.delivered, outcome.delivered ? 'Outbound call dispatched' : `Simulator (${outcome.reason})`);
+  }
+}, 60_000) : undefined;
 function stop() {
+  if (realClockTimer) clearInterval(realClockTimer);
   server.close(() => { db.close(); process.exit(0); });
 }
 process.once('SIGINT', stop);

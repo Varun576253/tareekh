@@ -1,7 +1,14 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { formatDate } from '../api';
+import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
+
+interface OrderSuggestion {
+  date?: { value: string; quote: string };
+  document?: { role: 'plaintiff' | 'defendant'; action: 'file' | 'bring'; name: string; gloss: string; certified: boolean; quote: string };
+  attendance?: { role: 'plaintiff' | 'defendant'; quote: string };
+  direction?: { text: string; gloss: string; quote: string };
+}
 
 export function StatusBadge({ status }: { status: string }) {
   return <span className={`admin-badge ${status.replaceAll(' ', '-')}`}>{status}</span>;
@@ -39,7 +46,7 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
   const supportsNone = kind === 'document' || kind === 'attendance';
   const requireRole = supportsNone && !none;
 
-  function suggestDraft() {
+  async function suggestDraft() {
     const form = formRef.current;
     if (!form) return;
     const setField = (name: string, value: string) => {
@@ -47,8 +54,14 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
       if (el) el.value = value;
     };
     setHint('');
+    let serverDraft: OrderSuggestion | undefined;
+    try {
+      const token = sessionStorage.getItem('tareekh-admin') ?? '';
+      if (token) serverDraft = await api<OrderSuggestion>(`/admin/orders/${order.id}/suggest`, { method: 'POST' }, token);
+    } catch { /* fallback to local parser */ }
+
     if (kind === 'next_date') {
-      const found = suggestDateFromOrder(order.rawText);
+      const found = serverDraft?.date ? { date: serverDraft.date.value, quote: serverDraft.date.quote } : suggestDateFromOrder(order.rawText);
       if (!found) { setHint('No date pattern found in this order text.'); return; }
       setField('date', found.date);
       setField('supportingText', found.quote);
@@ -56,38 +69,45 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
       return;
     }
     if (kind === 'document') {
-      const match = order.rawText.match(/(?:(Plaintiff|Defendant)\s+to\s+(file|bring)\s+(certified\s+copy\s+of\s+)?([A-Za-z][A-Za-z\s-]{1,40})\.?)/i);
-      if (!match) {
-        setNone(true);
-        setHint('No explicit document directive detected — marked none. Verify against the order.');
+      const doc = serverDraft?.document;
+      if (doc) {
+        setNone(false);
+        queueMicrotask(() => {
+          setField('role', doc.role);
+          setField('action', doc.action);
+          setField('name', doc.name);
+          setField('gloss', doc.gloss);
+          const certBox = form.elements.namedItem('certified') as HTMLInputElement | null;
+          if (certBox) certBox.checked = doc.certified;
+          setField('supportingText', doc.quote);
+        });
+        setHint('Draft filled from order text. Verify before adding.');
         return;
       }
-      const [quote, party, action, certified, doc] = match;
-      setNone(false);
-      queueMicrotask(() => {
-        setField('role', party.toLowerCase());
-        setField('action', action.toLowerCase());
-        setField('gloss', doc.trim());
-        const certBox = form.elements.namedItem('certified') as HTMLInputElement | null;
-        if (certBox) certBox.checked = Boolean(certified);
-        setField('supportingText', quote);
-      });
-      setHint('Draft filled — enter the Hindi document name and verify.');
+      setNone(true);
+      setHint('No explicit document directive detected — marked none. Verify against the order.');
       return;
     }
     if (kind === 'attendance') {
-      const match = order.rawText.match(/(?:(Plaintiff|Defendant)\s+shall\s+appear\s+in\s+person\.?)/i);
-      if (!match) {
-        setNone(true);
-        setHint('No personal appearance directive detected — marked none. Verify against the order.');
+      const attend = serverDraft?.attendance;
+      if (attend) {
+        setNone(false);
+        queueMicrotask(() => {
+          setField('role', attend.role);
+          setField('supportingText', attend.quote);
+        });
+        setHint('Personal appearance draft filled. Verify before adding.');
         return;
       }
-      setNone(false);
-      queueMicrotask(() => {
-        setField('role', match[1].toLowerCase());
-        setField('supportingText', match[0]);
-      });
-      setHint('Personal appearance draft filled. Verify before adding.');
+      setNone(true);
+      setHint('No personal appearance directive detected — marked none. Verify against the order.');
+      return;
+    }
+    if (serverDraft?.direction) {
+      if (serverDraft.direction.text) setField('text', serverDraft.direction.text);
+      if (serverDraft.direction.gloss) setField('gloss', serverDraft.direction.gloss);
+      setField('supportingText', serverDraft.direction.quote);
+      setHint(serverDraft.direction.text ? 'Draft summary filled. Verify against the order.' : 'Quoted first sentence. Enter Hindi and Roman gloss.');
       return;
     }
     const firstSentence = order.rawText.split(/(?<=[.।])\s+/)[0]?.trim();
@@ -186,7 +206,7 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
   return (
     <div className="admin-stack">
       <section className="card admin-card case-select-card" aria-labelledby="case-selector-title">
-        <div><h2 id="case-selector-title">Case records</h2><p>{current.court} · {current.parties}</p></div>
+        <div><h2 id="case-selector-title">Case records</h2><p>{current.court} · {current.parties}{current.cnr ? ` · CNR ${current.cnr}` : ''}</p></div>
         <label htmlFor="admin-case-select">Case number</label>
         <select id="admin-case-select" data-testid="admin-case-select" value={current.id}
           onChange={(event) => { setChosenCase(Number(event.target.value)); setChosenOrder(undefined); }}>

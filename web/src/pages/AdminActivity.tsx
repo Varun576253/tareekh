@@ -52,10 +52,13 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
         </select></label>
       </div>
       {rows.length ? <div className="table-scroll"><table className="admin-table" data-testid="reminders-table">
-        <thead><tr><th>Case</th><th>Caller</th><th>Hearing date</th><th>Reminder time (IST)</th><th>Status</th></tr></thead>
+        <thead><tr><th>Case</th><th>Caller</th><th>Type</th><th>Hearing date</th><th>Reminder time (IST)</th><th>Status</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id} data-testid={`reminder-${row.id}`}>
-          <th scope="row">{row.caseNo}</th><td>{row.callerName}</td><td>{formatDate(row.hearingDate)}</td>
-          <td>{formatDate(row.scheduledFor, 'en', true)}</td><td><StatusBadge status={row.status} /></td>
+          <th scope="row">{row.caseNo}</th><td>{row.callerName}</td>
+          <td>{(row.kind ?? 'day_before').replaceAll('_', ' ')}</td>
+          <td>{formatDate(row.hearingDate)}</td>
+          <td>{formatDate(row.scheduledFor, 'en', true)}</td>
+          <td><StatusBadge status={row.status} />{row.deliveryNote ? <small className="delivery-note"> · {row.deliveryNote}</small> : null}</td>
         </tr>)}</tbody>
       </table></div> : <p className="admin-empty">No reminders match the selected filters.</p>}
     </section>
@@ -70,8 +73,12 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
       <tbody>{data.callbacks.map((row) => <tr key={row.id}>
         <th scope="row">{row.callerName || 'Unidentified caller'}</th><td>{row.caseNo || '—'}</td><td>{row.reason.replaceAll('_', ' ')}</td>
         <td>{formatDate(row.createdAt, 'en', true)}</td><td><StatusBadge status={row.status} /></td>
-        <td><button className="button light-button" type="button" disabled={busy} data-testid={`callback-action-${row.id}`}
-          onClick={() => void mutate(`/callbacks/${row.id}`, 'PATCH', { status: row.status === 'open' ? 'resolved' : 'open' }, row.status === 'open' ? 'Callback marked resolved.' : 'Callback reopened.')}>{row.status === 'open' ? 'Resolve' : 'Reopen'}</button></td>
+        <td><div className="inline-actions">
+          {row.status === 'open' && <button className="button secondary-button" type="button" disabled={busy} data-testid={`callback-call-${row.id}`}
+            onClick={() => void mutate(`/callbacks/${row.id}/call`, 'POST', {}, 'Callback dispatch requested (simulated when telephony unconfigured).')}>Call now</button>}
+          <button className="button light-button" type="button" disabled={busy} data-testid={`callback-action-${row.id}`}
+            onClick={() => void mutate(`/callbacks/${row.id}`, 'PATCH', { status: row.status === 'open' ? 'resolved' : 'open' }, row.status === 'open' ? 'Callback marked resolved.' : 'Callback reopened.')}>{row.status === 'open' ? 'Resolve' : 'Reopen'}</button>
+        </div></td>
       </tr>)}</tbody>
     </table></div> : <p className="admin-empty">No callbacks yet. Requests made in the simulator will appear here.</p>}
   </section>;

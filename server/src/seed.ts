@@ -1,10 +1,11 @@
-import { hashPin, type Db, type FactKind, type FactValue, type PartyRole, type Role } from './db.js';
+import { hashPhone, hashPin, type Db, type FactKind, type FactValue, type PartyRole, type Role } from './db.js';
 import { rescheduleCase } from './reminders.js';
 
 type DemoCaller = {
   id: number;
   name: string;
   pin: string;
+  phone?: string;
   cases: { id: number; role: Role; scope?: 'next_date' }[];
   shared?: boolean;
   reminders?: boolean;
@@ -12,33 +13,35 @@ type DemoCaller = {
   lawyerContact?: string;
 };
 
+const NALSA_HELPLINE = 'NALSA Free Legal Aid Helpline 15100 (demo directory)';
+
 export const DEMO_CALLERS: DemoCaller[] = [
-  { id: 1, name: 'Ramkali', pin: '1234', cases: [{ id: 1, role: 'plaintiff' }, { id: 3, role: 'plaintiff' }], shared: true, reminders: true, lawyerContact: 'Sitapur DLSA Legal Aid Desk (05862-240100)' },
-  { id: 2, name: 'Ramkali', pin: '2345', cases: [{ id: 2, role: 'plaintiff' }], shared: true },
-  { id: 3, name: 'Meena', pin: '3456', cases: [{ id: 4, role: 'plaintiff' }] },
-  { id: 4, name: 'Savitri', pin: '4567', cases: [{ id: 5, role: 'plaintiff' }], reminders: true },
-  { id: 5, name: 'Gulab', pin: '5678', cases: [{ id: 6, role: 'plaintiff' }], reminders: true, alternative: true, lawyerContact: 'Sitapur DLSA Legal Aid Desk (05862-240100)' },
-  { id: 6, name: 'Asha', pin: '6789', cases: [{ id: 7, role: 'plaintiff' }], reminders: true },
-  { id: 7, name: 'Parvati', pin: '7890', cases: [{ id: 8, role: 'plaintiff' }] },
-  { id: 8, name: 'Chandrakali', pin: '8901', cases: [{ id: 9, role: 'plaintiff' }] },
-  { id: 9, name: 'Jagdish', pin: '9012', cases: [{ id: 10, role: 'defendant' }] },
-  { id: 10, name: 'Imran', pin: '1122', cases: [{ id: 11, role: 'family_helper', scope: 'next_date' }], shared: true },
-  { id: 11, name: 'Sunita', pin: '2233', cases: [{ id: 12, role: 'plaintiff' }], reminders: true },
+  { id: 1, name: 'Ramkali', pin: '1234', phone: '+919900004101', cases: [{ id: 1, role: 'plaintiff' }, { id: 3, role: 'plaintiff' }], shared: true, reminders: true, lawyerContact: NALSA_HELPLINE },
+  { id: 2, name: 'Ramkali', pin: '2345', phone: '+919900004101', cases: [{ id: 2, role: 'plaintiff' }], shared: true },
+  { id: 3, name: 'Meena', pin: '3456', phone: '+919900004103', cases: [{ id: 4, role: 'plaintiff' }] },
+  { id: 4, name: 'Savitri', pin: '4567', phone: '+919900004104', cases: [{ id: 5, role: 'plaintiff' }], reminders: true },
+  { id: 5, name: 'Gulab', pin: '5678', phone: '+919900004105', cases: [{ id: 6, role: 'plaintiff' }], reminders: true, alternative: true, lawyerContact: NALSA_HELPLINE },
+  { id: 6, name: 'Asha', pin: '6789', phone: '+919900004106', cases: [{ id: 7, role: 'plaintiff' }], reminders: true },
+  { id: 7, name: 'Parvati', pin: '7890', phone: '+919900004107', cases: [{ id: 8, role: 'plaintiff' }] },
+  { id: 8, name: 'Chandrakali', pin: '8901', phone: '+919900004108', cases: [{ id: 9, role: 'plaintiff' }] },
+  { id: 9, name: 'Jagdish', pin: '9012', phone: '+919900004109', cases: [{ id: 10, role: 'defendant' }] },
+  { id: 10, name: 'Imran', pin: '1122', phone: '+919900004110', cases: [{ id: 11, role: 'family_helper', scope: 'next_date' }], shared: true },
+  { id: 11, name: 'Sunita', pin: '2233', phone: '+919900004111', cases: [{ id: 12, role: 'plaintiff' }], reminders: true },
 ];
 
 const cases = [
-  ['OS 214/2019', 'Ramkali', 'Hariram'],
-  ['OS 319/2021', 'Ramkali', 'Rajender'],
-  ['OS 508/2022', 'Ramkali', 'Ramesh'],
-  ['OS 129/2020', 'Meena', 'Suresh'],
-  ['OS 441/2018', 'Savitri', 'Mukesh'],
-  ['OS 370/2021', 'Gulab', 'Banwari'],
-  ['OS 102/2017', 'Asha', 'Devendra'],
-  ['OS 583/2023', 'Parvati', 'Bhola'],
-  ['OS 190/2020', 'Chandrakali', 'Sohan'],
-  ['OS 309/2019', 'Saroj', 'Jagdish'],
-  ['OS 404/2022', 'Nazma', 'Salim'],
-  ['OS 331/2024', 'Sunita', 'Lalman'],
+  ['OS 214/2019', 'UPSI010002142019', 'Ramkali', 'Hariram'],
+  ['OS 319/2021', 'UPSI010003192021', 'Ramkali', 'Rajender'],
+  ['OS 508/2022', 'UPSI010005082022', 'Ramkali', 'Ramesh'],
+  ['OS 129/2020', 'UPSI010001292020', 'Meena', 'Suresh'],
+  ['OS 441/2018', 'UPSI010004412018', 'Savitri', 'Mukesh'],
+  ['OS 370/2021', 'UPSI010003702021', 'Gulab', 'Banwari'],
+  ['OS 102/2017', 'UPSI010001022017', 'Asha', 'Devendra'],
+  ['OS 583/2023', 'UPSI010005832023', 'Parvati', 'Bhola'],
+  ['OS 190/2020', 'UPSI010001902020', 'Chandrakali', 'Sohan'],
+  ['OS 309/2019', 'UPSI010003092019', 'Saroj', 'Jagdish'],
+  ['OS 404/2022', 'UPSI010004042022', 'Nazma', 'Salim'],
+  ['OS 331/2024', 'UPSI010003312024', 'Sunita', 'Lalman'],
 ];
 const court = 'Civil Judge (Sr. Div.), Sitapur';
 const reviewer = 'Nisha Singh (demo volunteer)';
@@ -98,13 +101,13 @@ const khatauni = {
 export function seedDatabase(db: Db): void {
   db.transaction(() => {
     if (db.prepare("SELECT 1 FROM settings WHERE key = 'seeded'").get()) return;
-    const addCase = db.prepare('INSERT INTO cases(id,case_no,court,plaintiff,defendant) VALUES (?,?,?,?,?)');
-    cases.forEach(([number, plaintiff, defendant], index) => addCase.run(index + 1, number, court, plaintiff, defendant));
-    const addCaller = db.prepare('INSERT INTO callers(id,name,phone_masked,pin_hash,shared_phone,consent_spoken,consent_reminders,consent_alternative,lawyer_contact)'
-      + ' VALUES (?,?,?,?,?,1,?,?,?)');
+    const addCase = db.prepare('INSERT INTO cases(id,case_no,cnr,court,plaintiff,defendant) VALUES (?,?,?,?,?,?)');
+    cases.forEach(([number, cnr, plaintiff, defendant], index) => addCase.run(index + 1, number, cnr, court, plaintiff, defendant));
+    const addCaller = db.prepare('INSERT INTO callers(id,name,phone_masked,phone_hash,pin_hash,shared_phone,consent_spoken,consent_reminders,consent_alternative,lawyer_contact)'
+      + ' VALUES (?,?,?,?,?,?,1,?,?,?)');
     const linkCase = db.prepare('INSERT INTO caller_cases(caller_id,case_id,role,scope) VALUES (?,?,?,?)');
     for (const caller of DEMO_CALLERS) {
-      addCaller.run(caller.id, caller.name, '•••• ••' + String(4100 + caller.id), hashPin(caller.pin),
+      addCaller.run(caller.id, caller.name, '•••• ••' + String(4100 + caller.id), caller.phone ? hashPhone(caller.phone) : null, hashPin(caller.pin),
         Number(Boolean(caller.shared)), Number(Boolean(caller.reminders)), Number(Boolean(caller.alternative)), caller.lawyerContact ?? null);
       for (const linked of caller.cases) linkCase.run(caller.id, linked.id, linked.role, linked.scope ?? 'full');
     }

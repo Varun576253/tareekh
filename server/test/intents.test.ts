@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { dateMentioned, describeDate, parseDate, reminderTime } from '../src/dates.js';
+import { GLOSSARY_ENTRIES, lookupGlossaryTerm } from '../src/glossary.js';
 import { detectIntent, type Intent } from '../src/intents.js';
-import { parseCaseChoice, parsePin } from '../src/numbers.js';
+import { parseCaseChoice, parsePin, speakCaseNumber } from '../src/numbers.js';
 
 const utterances: Record<Intent, string[]> = {
   next_date: [
@@ -10,19 +11,20 @@ const utterances: Record<Intent, string[]> = {
     'अगली पेशी बताइए', 'अगली सुनवाई', 'तारीख़ कब है', 'court ki date',
     'jaana kab hai', 'tareekh', 'suniwai kab hai', 'next तारीख', 'Court कब जाना है?',
     'तारीख बताओ', 'तारीख़ क्या है', 'tareekh batao', 'date kya hai', 'hearing date',
-    'तालीख कब बा', 'peshi kab ba',
+    'तालीख कब बा', 'peshi kab ba', 'hamka kab jaay ka hai', 'kachahri kab jaana hai',
   ],
   last_order: [
     'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',
     'पिछली बार क्या हुआ', 'पिछली सुनवाई', 'पिछले आदेश में क्या है?', 'पिछला आदेश', 'पिछला ऑर्डर',
     'last order', 'previous hearing', 'pichli bar kya huwa', 'pichale order ka batao',
     'order me kya likha tha', 'ऑर्डर में क्या लिखा?', 'pichhla aadesh', 'का भयल पिछला आदेश में',
+    'jaj saahab ne ka kaha',
   ],
   documents: [
     'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या ले कर आना है?', 'क्या जमा करना है',
     'kaunsa kagaj', 'kaun sa dastaavez', 'which documents should I bring?', 'what should I file?', 'paper?',
     'certified copy', 'khatauni chahiye?', 'dastavez', 'pichli baar kya laana bola tha', 'explicit directions',
-    'कवन कागज़ लावे के बा',
+    'कवन कागज़ लावे के बा', 'khatauni lani hai kya',
   ],
   attendance: [
     'mujhe khud jaana hai?', 'क्या मुझे स्वयं उपस्थित होना है?', 'do I need to attend?',
@@ -30,9 +32,14 @@ const utterances: Record<Intent, string[]> = {
     'personal attendance', 'personally go', 'in person', 'must I appear?', 'हाज़िरी का क्या?',
     'mujhe aana padega', 'मुझे खुद आना है', 'हमका खुद जाए के परी',
   ],
-  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary'],
+  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary', 'mera case kahaan tak pahuncha'],
   court_info: ['कौन सा कोर्ट है?', 'अदालत कहाँ है?', 'which court', 'kaun sa court'],
-  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly'],
+  glossary: ['warrant kya hota hai', 'khatauni ka matlab', 'ex parte kya hota hai', 'समन का अर्थ'],
+  legal_aid: ['15100', 'muft vakil chahiye', 'free legal aid', 'मुफ़्त कानूनी मदद'],
+  safety_money: ['paise maang rahe hain', 'OTP maanga', 'पैसे मांग रहे हैं'],
+  safety_threat: ['mujhe dhamki mil rahi hai', 'जान का खतरा है'],
+  affirm: ['ji haan', 'haan', 'जी हाँ'],
+  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly', 'mujhe kuch samajh nahi aaya'],
   repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh', 'एक बार फिर', 'सुनाई नहीं दिया'],
   callback: [
     'kisi se baat karni hai', 'call back please', 'स्वयंसेवक से बात करनी है', 'कॉल बैक',
@@ -59,6 +66,7 @@ describe('PIN and case-choice recognition', () => {
     ['1234', '1234'], ['1 2 3 4', '1234'], ['एक दो तीन चार', '1234'], ['ek do teen chaar', '1234'],
     ['baarah chautees', '1234'], ['बारह चौंतीस', '1234'], ['१२ ३४', '1234'],
     ['मेरा पिन है १ 2 ३ four', '1234'], ['PIN twelve 34', '1234'], ['my pin is zero nine naU 8', '0998'],
+    ['twelve thirty four', '1234'], ['twenty one forty five', '2145'],
     ['double ek double do', '1122'], ['डबल दो डबल तीन', '2233'], ['double 5 six 7', '5567'],
     ['1234 है', '1234'], ['१२३४५', null], ['123', null], ['one two three four five', null],
     ['muJhe 1234 bolo', null], ['#', null], ['खुद चार', null], ['double', null],
@@ -87,5 +95,13 @@ describe('calendar dates and India reminder time', () => {
     expect(dateMentioned('Hearing on December 4, 2026.', '2026-12-04')).toBe(true);
     expect(dateMentioned('List on 04.12.2026.', '2026-12-14')).toBe(false);
     expect(dateMentioned('Day 4 December.', '2026-12-04')).toBe(false);
+  });
+
+  it('explains every vetted glossary term concisely and formats spoken case numbers', () => {
+    for (const entry of GLOSSARY_ENTRIES) {
+      expect(entry.hindi).toContain('अपने वकील से पक्का कीजिए।');
+      expect(lookupGlossaryTerm(entry.labelHindi) ?? lookupGlossaryTerm(entry.labelLatin)).toBeDefined();
+    }
+    expect(speakCaseNumber('OS 214/2019').gloss).toContain('O S, do ek chaar, do shunya ek nau');
   });
 });

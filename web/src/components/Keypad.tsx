@@ -9,7 +9,7 @@ export function Keypad({ enabled, stage, labels, onKey }: {
 }) {
   const shortcuts: Record<string, string> = {
     '1': labels.nextDate, '2': labels.lastOrder, '3': labels.documents, '4': labels.attendance,
-    '9': labels.repeat, '0': labels.callback, '#': labels.hangup,
+    '5': labels.summaryShort, '8': labels.legalAidShort, '9': labels.repeat, '0': labels.callback, '#': labels.hangup,
   };
 
   return (

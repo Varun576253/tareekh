@@ -1,9 +1,10 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { hashPin, nowIso, setClock, verifyPin } from '../db.js';
+import { hashPhone, hashPin, nowIso, setClock, verifyPin } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
 import { dateMentioned, indiaDate, parseDate } from '../dates.js';
-import { dispatchDueReminders, listReminders, rescheduleCaller, rescheduleCase } from '../reminders.js';
+import { extractOrderDrafts } from '../extract.js';
+import { dispatchDueReminders, isWithinCallHoursIst, listReminders, recordReminderDelivery, rescheduleCaller, rescheduleCase, scheduleDateChangedAlert } from '../reminders.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
 import { callerLine } from './call.js';
@@ -110,9 +111,16 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       FROM call_log GROUP BY intent ORDER BY count DESC, intent ASC`).all() as {
       intent: string; count: number; answered: number;
     }[];
+    const reminderStats = db.prepare(`SELECT
+      SUM(CASE WHEN status IN ('scheduled', 'sent') THEN 1 ELSE 0 END) AS totalActive,
+      SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS totalSent
+      FROM reminders`).get() as { totalActive: number | null; totalSent: number | null };
+    const callbackCount = (db.prepare('SELECT COUNT(*) AS count FROM callbacks').get() as { count: number }).count;
+    const totalSessions = (db.prepare('SELECT COUNT(DISTINCT session_id) AS count FROM call_log').get() as { count: number }).count;
     res.json({
       clock: nowIso(db),
-      cases: db.prepare('SELECT id, case_no AS caseNo, court, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
+      usingDefaultPassword: (process.env.ADMIN_PASSWORD || 'tareekh-demo') === 'tareekh-demo',
+      cases: db.prepare('SELECT id, case_no AS caseNo, cnr, court, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
       callers: callers.map((caller) => ({
         ...caller, sharedPhone: !!caller.sharedPhone, consentSpoken: !!caller.consentSpoken,
         consentReminders: !!caller.consentReminders, consentAlternative: !!caller.consentAlternative,
@@ -130,16 +138,23 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       }),
       reminders: (listReminders(db) as {
         id: number; caller_id: number; case_id: number; caller_name: string; case_no: string;
-        hearing_date: string; scheduled_for: string; status: string;
+        hearing_date: string; scheduled_for: string; kind: string; status: string; attempts: number; delivery_note: string | null;
       }[]).map((row) => ({
         id: row.id, callerId: row.caller_id, caseId: row.case_id, callerName: row.caller_name, caseNo: row.case_no,
-        hearingDate: row.hearing_date, scheduledFor: row.scheduled_for, status: row.status,
+        hearingDate: row.hearing_date, scheduledFor: row.scheduled_for, kind: row.kind, status: row.status,
+        attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined,
       })),
       callbacks: db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
         a.reason, a.created_at AS createdAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
         LEFT JOIN cases k ON k.id = a.case_id ORDER BY a.id DESC`).all(),
       telephony: telephony.status(),
-      metrics: { ...summary, byIntent },
+      metrics: {
+        ...summary,
+        byIntent,
+        totalSessions,
+        callbacksPer10Calls: totalSessions ? Number(((callbackCount / totalSessions) * 10).toFixed(1)) : 0,
+        reminderDeliveryRate: reminderStats.totalActive ? Math.round(((reminderStats.totalSent ?? 0) / reminderStats.totalActive) * 100) : 0,
+      },
     });
   });
 
@@ -149,9 +164,10 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
   }
 
   router.post('/enrol', (req, res) => {
-    const { name, phoneMasked, pin, sharedPhone, consentSpoken, consentReminders, consentAlternative = false, caseId, role, lawyerContact } = req.body ?? {};
+    const { name, phoneMasked, phoneNumber, pin, sharedPhone, consentSpoken, consentReminders, consentAlternative = false, caseId, role, lawyerContact } = req.body ?? {};
     const label = clean(name, 100, 'the caller name');
     const phone = clean(phoneMasked, 25, 'a masked phone label');
+    const phoneHash = typeof phoneNumber === 'string' && phoneNumber.trim() ? hashPhone(phoneNumber) : null;
     const contact = optionalContact(lawyerContact);
     check(/^[xX*•+()\d -]+$/.test(phone) && /[*xX•]/.test(phone) && (phone.match(/\d/g)?.length ?? 0) <= 4,
       'Mask the phone number and keep at most four visible digits.');
@@ -164,9 +180,9 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       const existing = db.prepare('SELECT pin_hash FROM callers').all() as { pin_hash: string }[];
       check(!existing.some(({ pin_hash }) => verifyPin(pin, pin_hash)), 'Choose a different demo PIN.', 409);
       const callerId = Number(db.prepare(`INSERT INTO callers
-        (name, phone_masked, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative, lawyer_contact)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(label, phone, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact).lastInsertRowid);
+        (name, phone_masked, phone_hash, pin_hash, shared_phone, consent_spoken, consent_reminders, consent_alternative, lawyer_contact)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(label, phone, phoneHash, hashPin(pin), Number(sharedPhone), Number(consentSpoken), Number(consentReminders), Number(consentAlternative), contact).lastInsertRowid);
       db.prepare('INSERT INTO caller_cases (caller_id, case_id, role, scope) VALUES (?, ?, ?, ?)')
         .run(callerId, selected, role, role === 'family_helper' ? 'next_date' : 'full');
       rescheduleCase(db, selected);
@@ -268,7 +284,14 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     res.json({ ok: true });
   });
 
-  router.post('/cases/:id/date', (req, res) => {
+  router.post('/orders/:id/suggest', (req, res) => {
+    const orderId = id(req.params.id);
+    const order = db.prepare('SELECT raw_text FROM orders WHERE id = ?').get(orderId) as { raw_text: string } | undefined;
+    check(order, 'Order unavailable.', 404);
+    res.json(extractOrderDrafts(order.raw_text));
+  });
+
+  router.post('/cases/:id/date', async (req, res) => {
     const caseId = id(req.params.id);
     check(db.prepare('SELECT id FROM cases WHERE id = ?').get(caseId), 'Case unavailable.', 404);
     const { hearingDate, reviewer, expiresAt, reason } = req.body ?? {};
@@ -280,7 +303,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     check(hearing >= recorded, 'Hearing date must be on or after the demo date.');
     const name = clean(reviewer, 100, 'the reviewer name');
     const text = `Verified next hearing: ${hearing}. ${clean(reason, 1000, 'the correction reason')}`;
-    db.transaction(() => {
+    const alerts = db.transaction(() => {
       const source = db.prepare(`INSERT INTO case_metadata (case_id, record_date, raw_text, verified, reviewer, verified_at, review_expires_at)
         VALUES (?, ?, ?, 1, ?, ?, ?)`).run(caseId, recorded, text, name, now, expires);
       db.prepare("UPDATE facts SET superseded_at = ? WHERE case_id = ? AND kind = 'next_date' AND superseded_at IS NULL")
@@ -289,11 +312,19 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         VALUES (?, 'next_date', ?, ?, ?, ?, ?, 'approved')`)
         .run(caseId, JSON.stringify({ date: hearing }), source.lastInsertRowid, text, now, expires);
       rescheduleCase(db, caseId);
+      return scheduleDateChangedAlert(db, caseId);
     })();
-    res.json({ ok: true });
+    calls.enqueue(alerts);
+    for (const alert of alerts) {
+      const outcome = isWithinCallHoursIst(now)
+        ? await telephony.placeReminder({ reminderId: alert.id, kind: 'date_changed' })
+        : { delivered: false, reason: 'stub' as const };
+      recordReminderDelivery(db, alert.id, outcome.delivered, outcome.delivered ? 'Outbound call dispatched' : `Simulator (${outcome.reason})`);
+    }
+    res.json({ ok: true, alertsTriggered: alerts.length });
   });
 
-  router.post('/clock', (req, res) => {
+  router.post('/clock', async (req, res) => {
     const next = timestamp(req.body?.clock, 'demo clock time');
     check(next >= nowIso(db), 'The demo clock can only advance.');
     const { clock, due } = db.transaction(() => {
@@ -301,6 +332,12 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       return { clock, due: dispatchDueReminders(db) };
     })();
     calls.enqueue(due);
+    for (const item of due) {
+      const outcome = isWithinCallHoursIst(clock)
+        ? await telephony.placeReminder({ reminderId: item.id, kind: 'day_before' })
+        : { delivered: false, reason: 'stub' as const };
+      recordReminderDelivery(db, item.id, outcome.delivered, outcome.delivered ? 'Outbound call dispatched' : `Simulator (${outcome.reason})`);
+    }
     res.json({ clock, triggered: due.length });
   });
 
@@ -310,6 +347,15 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     check(db.prepare('UPDATE callbacks SET status = ? WHERE id = ?').run(status, id(req.params.id)).changes,
       'Request unavailable.', 404);
     res.json({ ok: true });
+  });
+
+  router.post('/callbacks/:id/call', async (req, res) => {
+    const callbackId = id(req.params.id);
+    const row = db.prepare('SELECT id FROM callbacks WHERE id = ?').get(callbackId) as { id: number } | undefined;
+    check(row, 'Request unavailable.', 404);
+    const toPhone = typeof req.body?.toPhone === 'string' ? req.body.toPhone.trim() : '';
+    const outcome = await telephony.placeReminder({ reminderId: callbackId, toPhone: toPhone || undefined, kind: 'callback' });
+    res.json({ ok: true, delivered: outcome.delivered, reason: outcome.reason });
   });
   return router;
 }

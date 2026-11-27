@@ -1,6 +1,4 @@
 .git
-.build
-.claude
 .env
 .env.*
 node_modules

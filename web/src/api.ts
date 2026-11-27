@@ -37,9 +37,10 @@ export interface CallReply {
   pace?: number;
   caseLabel?: string;
   court?: string;
+  dialNumber?: string;
   source?: Source;
   cases?: { number: number; label: string }[];
-  event?: 'reminder' | 'callback' | 'missed_call';
+  event?: 'reminder' | 'callback' | 'missed_call' | 'transfer_15100';
 }
 
 export interface Status {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDatabase, setClock } from '../src/db.js';
-import { dispatchDueReminders } from '../src/reminders.js';
+import { hashPhone, openDatabase, setClock } from '../src/db.js';
+import { extractOrderDrafts } from '../src/extract.js';
+import { dispatchDueReminders, scheduleDateChangedAlert } from '../src/reminders.js';
 import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
-import { renderVoiceXml } from '../src/telephony.js';
+import { renderRejectXml, renderVoiceXml, verifyTwilioSignature } from '../src/telephony.js';
 
 let db: ReturnType<typeof openDatabase>;
 let calls: ReturnType<typeof createCallService>;
@@ -97,7 +98,7 @@ describe('call turns', () => {
     expect(menu).toMatchObject({ intent: 'menu', answered: true });
     const advice = calls.input(line, sessionId, 'speech', 'case jeetungi?', 0.9);
     expect(advice).toMatchObject({ intent: 'advice', answered: false });
-    expect(advice.text).toContain('Sitapur DLSA Legal Aid Desk');
+    expect(advice.text).toContain('NALSA Free Legal Aid Helpline 15100');
   });
 
   it('renders valid Hindi IVR VoiceXML for active and ended turns', () => {
@@ -130,6 +131,7 @@ describe('call turns', () => {
     const court = calls.input(line, missed.sessionId, 'speech', 'कौन सा कोर्ट है?', 0.92);
     expect(court).toMatchObject({ intent: 'court_info', answered: true });
     expect(court.text).toContain('Civil Judge (Sr. Div.), Sitapur');
+    expect(court.text).toContain('UPSI010002142019');
 
     calls.input(line, missed.sessionId, 'key', '1');
     const slow = calls.input(line, missed.sessionId, 'speech', 'धीरे बोलो', 0.92);
@@ -140,5 +142,55 @@ describe('call turns', () => {
     calls.input('helper-line', helper.sessionId, 'text', '1122');
     expect(calls.input('helper-line', helper.sessionId, 'speech', 'पूरी जानकारी बताओ', 0.95).answered).toBe(false);
     expect(calls.input('helper-line', helper.sessionId, 'speech', 'कौन सा कोर्ट है?', 0.95).answered).toBe(false);
+  });
+
+  it('handles 15100 transfer, safety replies, glossary, and phone-number lockout across CallSids', () => {
+    const start = calls.start('sid-1', false);
+    const money = calls.input('sid-1', start.sessionId, 'speech', 'paise maang rahe hain', 0.95);
+    expect(money.gloss).toContain('paise ya OTP mat dijiye');
+    const threat = calls.input('sid-1', start.sessionId, 'speech', 'mujhe dhamki mil rahi hai', 0.95);
+    expect(threat.text).toContain('112');
+
+    calls.input('sid-1', start.sessionId, 'text', '1234');
+    calls.input('sid-1', start.sessionId, 'key', '1');
+    const advice = calls.input('sid-1', start.sessionId, 'speech', 'case jeetungi?', 0.95);
+    expect(advice.text).toContain('15100');
+    const transfer = calls.input('sid-1', start.sessionId, 'key', '8');
+    expect(transfer).toMatchObject({ intent: 'legal_aid', dialNumber: '15100', event: 'transfer_15100' });
+    expect(renderVoiceXml(transfer)).toContain('<Dial>15100</Dial>');
+
+    const s2 = calls.start('sid-2', false);
+    calls.input('sid-2', s2.sessionId, 'text', '1234');
+    calls.input('sid-2', s2.sessionId, 'key', '1');
+    const glossary = calls.input('sid-2', s2.sessionId, 'speech', 'warrant kya hota hai', 0.95);
+    expect(glossary).toMatchObject({ intent: 'glossary', answered: true });
+    expect(glossary.text).toContain('अपने वकील से पक्का कीजिए।');
+    expect(calls.input('sid-2', s2.sessionId, 'speech', 'ji haan', 0.95)).toMatchObject({ intent: 'affirm', answered: true });
+
+    const phoneHash = hashPhone('+919900004101')!;
+    const p1 = calls.start('call-a', { phoneHash });
+    calls.input('call-a', p1.sessionId, 'text', '9999');
+    calls.input('call-a', p1.sessionId, 'text', '9999');
+    const p2 = calls.start('call-b', { phoneHash });
+    expect(calls.input('call-b', p2.sessionId, 'text', '9999').stage).toBe('locked');
+    expect(calls.start('call-c', { phoneHash }).stage).toBe('locked');
+  });
+
+  it('creates immediate date_changed alerts, renders Play/Reject XML, validates Twilio signatures, and parses UP orders', () => {
+    const alerts = scheduleDateChangedAlert(db, 6);
+    expect(alerts.length).toBe(1);
+    const changed = calls.start('alert-call', { reminderId: alerts[0].id });
+    expect(changed.text).toContain('बदल गई है');
+    const xml = renderVoiceXml(changed, '/api/call/voice-webhook', { audioUrl: '/api/audio/123.wav' });
+    expect(xml).toContain('<Play>/api/audio/123.wav</Play>');
+    expect(renderRejectXml()).toContain('<Reject/>');
+
+    expect(verifyTwilioSignature('secret', 'https://example.com/hook', { CallSid: 'CA1' }, 'bad')).toBe(false);
+    const up = extractOrderDrafts('Fixed for PE. Put up on 18.12.2026. Plaintiff to file certified copy of khatauni.');
+    expect(up.date?.value).toBe('2026-12-18');
+    expect(up.document).toMatchObject({ role: 'plaintiff', action: 'file', certified: true });
+    expect(up.direction?.gloss).toContain('Vaadi ke gawaah');
+    const hindiOrder = extractOrderDrafts('दिनांक 20.12.2026 को पेश हो।');
+    expect(hindiOrder.date?.value).toBe('2026-12-20');
   });
 });
