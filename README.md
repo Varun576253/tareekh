@@ -2,6 +2,8 @@
 
 Tareekh is a Hindi phone-service prototype for civil litigants in Sitapur. A caller uses a private PIN and asks when their case is listed, what happened last time, what papers the order names, or whether it explicitly directs them to appear. Each answer comes from a volunteer-reviewed fact with a dated source. When the record is missing, expired, or contradictory, the call offers a volunteer callback. The browser simulator uses twelve synthetic cases.
 
+![Call simulator showing the verified hearing date and its source](deck/assets/call-simulator.png)
+
 ## Run the demo
 
 ```bash
@@ -64,11 +66,11 @@ TypeScript runs in both the React simulator and the Express server. The server k
 - The browser provides speech recognition and synthesis where supported, with live voice-bar feedback, manual stop-to-send interim capture, and adjustable `0.75×` / `0.95×` playback pacing. Chrome and Edge differ by installed voices, permissions, network and operating system. Recognition may use the browser vendor's service. Use the keypad for a private PIN and typed fallback or quick prompt chips for rehearsal when microphone access fails.
 - Optional `SARVAM_API_KEY` enables server-side Saaras `v4` transcription after sign-in (with live RMS mic level metering) and Bulbul `v3` spoken responses (plus cached `/api/audio/:turnId.wav` playback for telephony `<Play>`). The key stays on the server. The simulator works without it. [Sarvam speech API](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), [Sarvam synthesis API](https://docs.sarvam.ai/api-reference/text-to-speech/convert)
 - `TELEPHONY_PROVIDER=twilio`, `TELEPHONY_ACCOUNT_ID`, `TELEPHONY_API_TOKEN`, `TELEPHONY_FROM_NUMBER`, and `PUBLIC_BASE_URL` configure live inbound/outbound calls (`POST /api/call/voice-webhook`, `POST /api/call/missed-call-webhook`, phone-hash lookup/15-min lockout, Twilio signature check, and `CLOCK=real` 1-minute scheduler). The two call webhooks and the reminder status callback require a valid Twilio signature when the provider is configured. Use an HTTPS origin in `PUBLIC_BASE_URL`. For a ringback line, configure its incoming webhook to `POST /api/call/missed-call-webhook`. For outbound reminders and callbacks, set a random `PHONE_HASH_SALT`, a separate 32-byte hex `PHONE_CONTACT_KEY`, and enrol a consented destination in the desk. Set `VOLUNTEER_PHONE` to a verified line for volunteer callbacks. The simulator runs without provider credentials.
-- `npm test` runs 232 deterministic intent, glossary, date, number, session, UP order-extraction, VoiceXML, and grounding tests, including a 30-pair factual evaluation. See [the evaluation report](docs/eval-results.md) and [the five-user test sheet](docs/user-test-sheet.md).
+- `npm test` runs 235 deterministic intent, glossary, date, number, session, UP order-extraction, VoiceXML, and grounding tests, including a 30-pair factual evaluation. See [the evaluation report](docs/eval-results.md) and [the five-user test sheet](docs/user-test-sheet.md).
 
 Tareekh has synthetic case data, a manually advanced clock, a single demo volunteer account, and simulated callback and reminder delivery. It gives record explanations only. A real pilot would require a legal-aid partner, access controls by assigned case, secure consented contact storage, verified directory information, and operational review and callback capacity.
 
-The team records its actual Wispr Flow activities before submission. Add the task, what was dictated, and the resulting change once the team has completed it.
+Wispr Flow activity for the submission is recorded from the team’s own usage history. The repository has no confirmed usage records to report yet.
 
 ## Optional HTTPS demo hosting
 

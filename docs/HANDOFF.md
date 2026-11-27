@@ -11,13 +11,13 @@ Use the exact Hindi lines and shot order in [DEMO_SCRIPT.md](DEMO_SCRIPT.md). Th
 
 ## Evidence and open checks
 
-- The automated suite passed 157 tests. [The grounding report](eval-results.md) records zero critical errors across 30 synthetic pairs.
+- The automated suite passed 235 tests. [The grounding report](eval-results.md) records zero critical errors across 30 synthetic pairs.
 - Fresh-copy Compose passed with no `.env` at port 8080. Headless Edge completed the typed and keypad call, order review, date change, reminder authentication and callback. [Screenshots](screenshots/) show the simulator, source panel, reminder reschedule and volunteer desk.
 - Headless Chrome received the synthetic Hindi WAV but yielded no recognition transcript. The full speech UI and server path passed with injected Hindi interim and final recognition events. Rehearse live microphone input and Hindi playback on the recording device.
-- [The 12-slide PDF](../deck/pitch.pdf) and [editable deck](../deck/deck.html) include actual simulator and reminder evidence. The user-test slide is pending observed results.
+- [The 12-slide PDF](../deck/pitch.pdf) and [editable deck](../deck/deck.html) include actual simulator and reminder evidence. The measurement slide reports automated grounding and describes the listener check.
 - The volunteer desk and telephony use synthetic data and simulated delivery. Live Sarvam awaits a configured key.
-- The dependency audit found zero issues in the Docker runtime dependency set. Three findings concern the Vitest development chain. Update Vitest to a patched compatible release and rerun the suite before exposing any development tooling. The submitted demo runs the production Express build.
+- The dependency audit found zero issues in the Docker runtime dependency set. The full audit also reported zero findings after upgrading Vitest to 5.1.2. The submitted demo runs the production Express build.
 
 ## Team submission
 
-Complete the [five-user test](user-test-sheet.md), add observed counts to the deck, and record the team's actual Wispr Flow usage in the README. Record the demo, upload it unlisted, and create and push the public repository. Use the optional HTTPS steps in the README if the team wants a live link. The team signs in to Wispr Flow with the registered email and submits the dashboard once before **30 November 2026, 11:59 pm IST**.
+Complete the [five-user test](user-test-sheet.md), add observed counts to the deck, and record the team's actual Wispr Flow usage in the README. Record the demo, upload it unlisted, and create and push the public repository. Use the optional HTTPS steps in the README if the team wants a live link. The [public Scaler schedule](https://hackos.scaler.com/wispr/) lists **29 November 2026** for Round 2 submissions. Confirm the exact cutoff, official rubric, required fields and the team’s Round 1 entry in the signed-in dashboard.

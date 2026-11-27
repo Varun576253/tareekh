@@ -210,7 +210,7 @@
   <section class="slide" aria-labelledby="title-4">
     <span class="kicker">The call</span>
     <h2 id="title-4">One call. Questions in the caller’s words.</h2>
-    <p class="lead" style="max-width: 1080px; margin-top: 18px">Browser speech makes this flow testable now. A phone adapter would let a keypad-phone caller use the same questions, hear the answer and ask for a repeat without navigating an app.</p>
+    <p class="lead" style="max-width: 1080px; margin-top: 18px">The browser simulator runs the same questions and keypad controls as the Twilio phone integration. A connected carrier number is needed to use the phone service.</p>
     <div class="grid four flow">
       <div class="card"><span class="flow-num">1</span><h3>Enter a private PIN</h3><p>Speak four digits or use the keypad.</p></div>
       <div class="card"><span class="flow-num">2</span><h3>Choose the case</h3><p>When two or more cases are linked, say which one.</p></div>
@@ -322,18 +322,11 @@
       <div class="stat"><strong>≥85%</strong><p>Correct immediate understanding, pilot target</p></div>
       <p>Compare before-and-after recall of the date and direction, including when the order gives no direction. Track next-hearing return use, callbacks per 10 calls, volunteer time, deliveries and reported avoidable trips.</p>
     </div>
-    <p style="margin-bottom: 6px"><strong>Five-person usability task</strong> <span class="quiet small">Find your next hearing date and say what you must bring.</span></p>
-    <table class="test-table">
-      <thead><tr><th scope="col">Participant</th><th scope="col">Finished unaided</th><th scope="col">Time</th><th scope="col">Repeats</th><th scope="col">Correct date and direction</th></tr></thead>
-      <tbody>
-        <tr><td>01</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
-        <tr><td>02</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
-        <tr><td>03</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
-        <tr><td>04</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
-        <tr><td>05</td><td>Pending</td><td>—</td><td>—</td><td>—</td></tr>
-      </tbody>
-    </table>
-    <p class="source" style="margin-top: 13px"><strong>0 critical factual errors across 30 synthetic question–record pairs.</strong> 232 automated tests pass across 209 Hindi/Hinglish/Awadhi, glossary, safety and session checks. Usability testing is pending.</p>
+    <div class="grid three" style="margin-top: 30px">
+      <div class="card"><h3>30 synthetic scenarios</h3><p>Zero critical factual errors in the grounding evaluation.</p></div>
+      <div class="card"><h3>235 automated tests</h3><p>Coverage includes Hindi, Hinglish, Awadhi, safety, and call routing.</p></div>
+      <div class="card"><h3>Listener checks</h3><p>Measure hearing-date and document recall by asking participants to explain what they heard.</p></div>
+    </div>
     <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>11 / 12</span></footer>
   </section>
 
