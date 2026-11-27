@@ -118,6 +118,38 @@ function sourceFromFact(fact: FactRow): Source {
   };
 }
 
+export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date') {
+  const now = nowIso(db);
+  const next = getVerifiedNextDate(db, caseId, now);
+  const evidence: { text: string; source: Source }[] = [];
+  if (next.ok) {
+    const text = 'Verified next hearing date: ' + next.date + ' (' + describeDate(next.date).latin + ').';
+    evidence.push({
+      text,
+      source: scope === 'next_date' ? { ...next.source, text, supportingText: undefined } : next.source,
+    });
+  }
+  if (scope === 'next_date') return evidence;
+
+  const latest = db.prepare('SELECT id FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
+    .get(caseId) as { id: number } | undefined;
+  if (!latest) return evidence;
+  for (const kind of ['direction', 'document', 'attendance'] as const) {
+    const facts = readFacts(db, caseId, kind, latest.id);
+    if (validateFacts(facts, caseId, now)) continue;
+    for (const fact of facts) {
+      if (valueOf(fact).none === true) continue;
+      const excerpt = fact.supporting_text?.trim();
+      if (!excerpt || !fact.source_text!.includes(excerpt) || evidence.some((item) => item.text === excerpt)) continue;
+      // A disputed listing must not reach the model through another fact's excerpt.
+      if (!next.ok && /[0-9०-९]{1,4}[./-][0-9०-९]{1,2}[./-][0-9०-९]{2,4}|(?:list on|put up on|अगली\s+तारीख)/iu.test(excerpt)) continue;
+      evidence.push({ text: excerpt.slice(0, 1300), source: sourceFromFact(fact) });
+      if (evidence.length >= 12) return evidence;
+    }
+  }
+  return evidence;
+}
+
 type VerifiedDate = { ok: true; date: string; source: Source } | { ok: false; reason: Failure };
 
 export function getVerifiedNextDate(db: Db, caseId: number, now = nowIso(db)): VerifiedDate {

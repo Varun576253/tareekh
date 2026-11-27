@@ -84,6 +84,10 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       ))) return res.status(400).json({ error: 'Invalid call input.' });
     const trimmed = value.trim();
     const cleanAlts = Array.isArray(alternatives) ? alternatives.map((item) => item.trim()).filter(Boolean) : undefined;
+    if (kind === 'speech' || kind === 'text') {
+      const generated = await calls.askCase(callerLine(req), sessionId, trimmed, startedAt, confidence);
+      if (generated) return res.json(generated);
+    }
     let override;
     let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
     if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req))
@@ -138,10 +142,11 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       const logicStart = performance.now();
       let override;
       let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
-      if (sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
+      const generated = sessionId && !digits && speech ? await calls.askCase(line, sessionId, speech, logicStart) : undefined;
+      if (!generated && sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
         ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, line, speech));
       }
-      const turn = !sessionId
+      const turn = generated ?? (!sessionId
         ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true, chooseLanguage: true })
         : digits === 'hangup'
           ? calls.input(line, sessionId, 'end', '', undefined, undefined, logicStart)
@@ -149,7 +154,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
           ? calls.input(line, sessionId, 'key', digits, undefined, undefined, logicStart)
           : speech
             ? calls.input(line, sessionId, 'speech', speech, undefined, override, logicStart, undefined, topics)
-            : calls.input(line, sessionId, 'silence', '', undefined, undefined, logicStart);
+            : calls.input(line, sessionId, 'silence', '', undefined, undefined, logicStart));
       const ttsStart = performance.now();
       const audioId = digits === 'hangup' || turn.stage === 'language' ? null : await ensureTurnAudio(turn.text, turn.pace ?? 0.9, 2500, false, turn.language);
       const now = performance.now();

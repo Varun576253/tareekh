@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
+import { caseEvidence, buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
 import { describeDate, indiaDate } from './dates.js';
 import { nowIso, verifyPin } from './db.js';
@@ -9,6 +9,7 @@ import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
 import { canRouteOpenQuestion, localOpenQuestion, type Topic } from './open-question.js';
+import { generateCaseReply, groqConfigured } from './groq.js';
 import { legalAidDestination } from './telephony.js';
 
 type Stage = 'language' | 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
@@ -252,6 +253,8 @@ export function createCallService(db: Db) {
   const incoming: Reminder[] = [];
   const turnLogs = new WeakMap<Turn, number>();
   const openTurns = new WeakMap<Session, { question: string; topics: Topic[] }>();
+  const generatedTurns = new WeakMap<Session, { question: string; evidence: string; prompt: Prompt; source: Turn['source'] }>();
+  const revisions = new WeakMap<Session, number>();
   const expiry = 15 * 60_000;
   const pinWindow = 60_000;
 
@@ -388,6 +391,7 @@ export function createCallService(db: Db) {
       return logged(session, repeat ? 'repeat' : intent, reply(session, prompts.limited, { answered: false }));
     }
     openTurns.delete(session);
+    generatedTurns.delete(session);
     session.lastIntent = intent;
     if (!continuation && !repeat) session.page = 0;
     let result = session.phone && intent === 'next_date'
@@ -584,6 +588,64 @@ export function createCallService(db: Db) {
     }, { answered: false }));
   }
 
+  const noCaseAnswer = {
+    text: 'इस सवाल का जवाब जाँचे हुए केस रिकॉर्ड में नहीं मिला। स्वयंसेवक से मदद के लिए शून्य दबाइए।',
+    gloss: 'Is sawaal ka jawaab jaanche hue case record mein nahi mila. Madad ke liye zero dabaaiye.',
+    english: 'I could not find an answer in the verified case record. Press zero for volunteer help.',
+  };
+
+  async function askCase(line: string, id: string, question: string, startedAt: number, confidence?: number) {
+    if (!groqConfigured() || !question || question.length > 400 || parsePin(question)
+      || (confidence !== undefined && confidence < 0.55)) return;
+    const intent = detectIntent(question);
+    if (!['unknown', 'next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(intent)) return;
+    const session = loadSession(line, id);
+    if (!session?.language || session.stage !== 'questions' || !speakAllowed(session)) return;
+    const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
+    if (!link) return;
+    const evidence = caseEvidence(db, link.caseId, link.scope);
+    const snapshot = JSON.stringify(evidence);
+    const version = (revisions.get(session) ?? 0) + 1;
+    revisions.set(session, version);
+    const previous = generatedTurns.get(session);
+    const answer = await generateCaseReply({
+      question, language: session.language, evidence,
+      previousQuestion: previous?.evidence === snapshot ? previous.question : undefined,
+    });
+
+    if (loadSession(line, id) !== session || session.stage !== 'questions' || revisions.get(session) !== version) {
+      throw new CallError(409, 'The call moved on. Please ask your question again.');
+    }
+    session.touched = Date.now();
+    session.unheard = 0;
+    session.silences = 0;
+    session.confirmation = undefined;
+    session.inputStarted = startedAt;
+    session.usedFallback = false;
+    session.lastIntent = undefined;
+    session.more = false;
+    session.lastFailure = undefined;
+    openTurns.delete(session);
+    generatedTurns.delete(session);
+    const live = links(session.callerId!).find((item) => item.caseId === link.caseId);
+    if (!speakAllowed(session) || !live || live.scope !== link.scope || live.role !== link.role) return reply(session, prompts.restricted);
+    if (JSON.stringify(caseEvidence(db, live.caseId, live.scope)) !== snapshot) {
+      return logged(session, 'record_question', reply(session, noCaseAnswer, { answered: false }));
+    }
+    if (answer.status !== 'answered') {
+      if (answer.status === 'unsupported') session.lastFailure = 'missing';
+      const prompt = answer.status === 'unsupported' ? noCaseAnswer : {
+        text: 'अभी आपके सवाल का जवाब नहीं दे पा रही हूँ। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
+        gloss: 'Abhi aapke sawaal ka jawaab nahi de paa rahi hoon. Phir se poochhiye ya zero dabaaiye.',
+        english: 'I cannot answer right now. Please ask again or press zero for volunteer help.',
+      };
+      return logged(session, 'record_question', reply(session, prompt, { answered: false }));
+    }
+    const prompt = { text: answer.text, gloss: answer.text, english: answer.text };
+    generatedTurns.set(session, { question, evidence: snapshot, prompt, source: answer.source });
+    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: answer.source }));
+  }
+
   function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {
     const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
     if (!link || !speakAllowed(session)) return reply(session, prompts.restricted);
@@ -628,6 +690,18 @@ export function createCallService(db: Db) {
       return logged(session, intent, reply(session, session.phone ? prompts.phoneMenu : prompts.menu, { answered: true }));
     }
     if (intent === 'repeat' || intent === 'slower') {
+      const generated = generatedTurns.get(session);
+      if (generated) {
+        const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
+        if (!link || !speakAllowed(session)) return reply(session, prompts.restricted);
+        if (JSON.stringify(caseEvidence(db, link.caseId, link.scope)) !== generated.evidence) {
+          generatedTurns.delete(session);
+          return logged(session, intent, reply(session, noCaseAnswer, { answered: false }));
+        }
+        return logged(session, intent, reply(session, generated.prompt, {
+          answered: true, source: generated.source, pace: intent === 'slower' ? 0.75 : undefined,
+        }));
+      }
       const previous = openTurns.get(session);
       if (previous) {
         const turn = openAnswer(session, previous.question, previous.topics, intent);
@@ -676,6 +750,7 @@ export function createCallService(db: Db) {
       throw new CallError(404, 'This call has expired. Start a new call.');
     }
     session.touched = Date.now();
+    revisions.set(session, (revisions.get(session) ?? 0) + 1);
     session.usedFallback = overrideIntent !== undefined;
     session.inputStarted = startedAt;
     const altList = Array.isArray(alternatives) ? alternatives : [];
@@ -819,7 +894,7 @@ export function createCallService(db: Db) {
   }
 
   return {
-    start, input,
+    start, input, askCase,
     reset() {
       sessions.clear();
       attempts.clear();

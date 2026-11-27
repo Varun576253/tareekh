@@ -65,6 +65,8 @@ TypeScript runs in both the React simulator and the Express server. The server k
 
 ## Integrations and validation
 
+- Set `GROQ_API_KEY` in the server environment to enable generated answers in the simulator. Groq receives the caller’s question, the previous answered question when available, and approved excerpts for the PIN-authorised case. Answers require a quote from those excerpts. Keypad shortcuts remain available. Use synthetic records when testing with cloud model APIs.
+
 The glossary uses the Code of Civil Procedure's distinction between preliminary and final decrees and its description of adjournment. The eCourts guide describes the CNR as a 16-character case identifier. [Code of Civil Procedure, section 2(2) and Order XVII](https://www.indiacode.nic.in/bitstream/123456789/2191/1/eng.pdf) · [eCourts Services guide](https://services.ecourts.gov.in/App/apphelp.html)
 
 - The browser provides speech recognition and synthesis where supported, with live voice-bar feedback, manual stop-to-send interim capture, and adjustable `0.75×` / `0.95×` playback pacing. Chrome and Edge differ by installed voices, permissions, network and operating system. Recognition may use the browser vendor's service. Use the keypad for a private PIN and typed fallback or quick prompt chips for rehearsal when microphone access fails.
