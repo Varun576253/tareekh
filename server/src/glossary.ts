@@ -1,5 +1,6 @@
 export type GlossaryEntry = {
   id: string;
+  english: string;
   labelHindi: string;
   labelLatin: string;
   patterns: RegExp[];
@@ -10,6 +11,7 @@ export type GlossaryEntry = {
 const ENTRIES: GlossaryEntry[] = [
   {
     id: 'peshi',
+    english: "A hearing is a scheduled appearance before the court.",
     labelHindi: 'पेशी / सुनवाई',
     labelLatin: 'Peshi / Hearing',
     patterns: [/\bpeshi\b/i, /\bhearing\b/i, /पेशी/u, /सुनवाई/u],
@@ -18,6 +20,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'adjournment',
+    english: "An adjournment moves the hearing to another date.",
     labelHindi: 'तारीख़ बढ़ना',
     labelLatin: 'Tareekh badhna / Adjournment',
     patterns: [/\badjourn(?:ed|ment)?\b/i, /\btareekh\s*badh/i, /तारीख़?\s*बढ़/u, /आगे\s*बढ़/u],
@@ -26,6 +29,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'certified_copy',
+    english: "A certified copy is an official copy authenticated by the issuing authority.",
     labelHindi: 'प्रमाणित प्रति / नक़ल',
     labelLatin: 'Certified copy / Naqal',
     patterns: [/\bcertified\s*copy\b/i, /\bnaqal\b/i, /\bnakal\b/i, /\bpramanit\s*prati\b/i, /प्रमाणित\s*प्रति/u, /नकल/u, /नक़ल/u],
@@ -34,6 +38,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'khatauni',
+    english: "A khatauni is a land revenue record showing recorded landholdings.",
     labelHindi: 'खतौनी',
     labelLatin: 'Khatauni',
     patterns: [/\bkhatauni\b/i, /खतौनी/u],
@@ -42,6 +47,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'khasra',
+    english: "A khasra number identifies a particular land parcel in the revenue records.",
     labelHindi: 'खसरा',
     labelLatin: 'Khasra',
     patterns: [/\bkhasra\b/i, /खसरा/u],
@@ -50,6 +56,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'halafnama',
+    english: "An affidavit is a written statement sworn or affirmed to be true.",
     labelHindi: 'हलफ़नामा',
     labelLatin: 'Halafnama / Affidavit',
     patterns: [/\bhalafnama\b/i, /\baffidavit\b/i, /हलफनामा/u, /हलफ़नामा/u, /शपथ\s*पत्र/u],
@@ -58,6 +65,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'warrant',
+    english: "A warrant is a written court order authorising a specified action.",
     labelHindi: 'वारंट',
     labelLatin: 'Warrant',
     patterns: [/\bwarrant\b/i, /वारंट/u, /वारन्ट/u],
@@ -66,6 +74,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'summon',
+    english: "A summons is a formal notice to appear before the court.",
     labelHindi: 'समन',
     labelLatin: 'Summon',
     patterns: [/\bsummons?\b/i, /समन/u, /सम्मन/u],
@@ -74,6 +83,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'ex_parte',
+    english: "Ex parte refers to a proceeding or order made in the absence of one party.",
     labelHindi: 'एकतरफ़ा आदेश',
     labelLatin: 'Ex parte',
     patterns: [/\bex[\s-]*parte\b/i, /\bek[\s-]*tarfa\b/i, /एकतरफा/u, /एकतरफ़ा/u],
@@ -82,6 +92,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'vaadi',
+    english: "The plaintiff is the party who brings a civil suit.",
     labelHindi: 'वादी',
     labelLatin: 'Vaadi / Plaintiff',
     patterns: [/\bvaadi\b/i, /\bwadi\b/i, /\bplaintiff\b/i, /(?<!प्रति)वादी/u],
@@ -90,6 +101,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'prativaadi',
+    english: "The defendant is the party against whom a civil suit is brought.",
     labelHindi: 'प्रतिवादी',
     labelLatin: 'Prativaadi / Defendant',
     patterns: [/\bprativaadi\b/i, /\bpratiwadi\b/i, /\bdefendant\b/i, /प्रतिवादी/u],
@@ -98,6 +110,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'evidence',
+    english: "Evidence is material presented to establish facts in court.",
     labelHindi: 'साक्ष्य / गवाही (PE / DE)',
     labelLatin: 'Plaintiff / Defendant Evidence',
     patterns: [/\bpe\b/i, /\bde\b/i, /\bevidence\b/i, /सबूत/u, /गवाही/u, /साक्ष्य/u],
@@ -106,6 +119,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'lok_adalat',
+    english: "A Lok Adalat helps parties settle disputes by agreement.",
     labelHindi: 'लोक अदालत',
     labelLatin: 'Lok Adalat',
     patterns: [/\blok\s*adalat\b/i, /लोक\s*अदालत/u],
@@ -114,6 +128,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'dlsa',
+    english: "The District Legal Services Authority helps eligible people access free legal services.",
     labelHindi: 'जिला विधिक सेवा प्राधिकरण (DLSA)',
     labelLatin: 'DLSA / Legal Aid',
     patterns: [/\bdlsa\b/i, /\bnalsa\b/i, /\blegal\s*aid\b/i, /विधिक\s*सेवा/u, /मुफ्त\s*वकील/u, /मुफ़्त\s*वकील/u],
@@ -122,6 +137,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'stay',
+    english: "A stay is a temporary pause ordered by a court.",
     labelHindi: 'स्टे / रोक आदेश',
     labelLatin: 'Stay / Injunction',
     patterns: [/\bstay\b/i, /\binjunction\b/i, /स्टे/u, /स्थगन/u],
@@ -130,6 +146,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'decree',
+    english: "A decree is the formal expression of a civil court decision determining rights in a suit.",
     labelHindi: 'डिक्री',
     labelLatin: 'Decree',
     patterns: [/\bdecree\b/i, /\bdikri\b/i, /डिक्री/u],
@@ -138,6 +155,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'vakalatnama',
+    english: "A vakalatnama is a written authority for a lawyer to act for a party.",
     labelHindi: 'वकालतनामा',
     labelLatin: 'Vakalatnama',
     patterns: [/\bvakalatnama\b/i, /वकालतनामा/u],
@@ -146,6 +164,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'cnr',
+    english: "A CNR is the unique reference number for a case in the eCourts system.",
     labelHindi: 'सी एन आर नंबर',
     labelLatin: 'CNR Number',
     patterns: [/\bcnr\b/i, /सी\s*एन\s*आर/u],
@@ -154,6 +173,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'execution',
+    english: "Execution is the court process for enforcing a decree or order.",
     labelHindi: 'इजरा / निष्पादन',
     labelLatin: 'Execution / Ijra',
     patterns: [/\bexecution\b/i, /\bijra\b/i, /इजरा/u, /निष्पादन/u],
@@ -162,6 +182,7 @@ const ENTRIES: GlossaryEntry[] = [
   },
   {
     id: 'written_statement',
+    english: "A written statement is the defendant’s formal written response in a civil suit.",
     labelHindi: 'जवाब-दावा',
     labelLatin: 'Written Statement / WS',
     patterns: [/\bwritten\s*statement\b/i, /\bws\b/i, /\bjawab[\s-]*daava\b/i, /जवाब\s*दावा/u],

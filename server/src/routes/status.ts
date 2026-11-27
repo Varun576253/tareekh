@@ -69,7 +69,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
     if (!calls.allowProvider(req.get('X-Tareekh-Call') ?? '', line)) return res.status(401).json({ error: 'Open an authorised call first.' });
     if (!allowRequest(line)) return res.status(429).json({ error: 'Please use the browser or keypad.' });
     try {
-      res.json(await transcribe(req.body, mime));
+      res.json(await transcribe(req.body, mime, 8500, 'unknown'));
     } catch {
       res.status(502).json({ error: 'Speech provider unavailable. You can use the browser microphone or keypad.' });
     }
@@ -85,7 +85,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
     }
     if (!allowRequest(line)) return res.status(429).json({ error: 'Please use the browser voice.' });
     try {
-      res.type('audio/wav').send(await synthesize(text, typeof pace === 'number' ? pace : 0.9));
+      res.type('audio/wav').send(await synthesize(text, typeof pace === 'number' ? pace : 0.9, undefined, 8500, calls.language(req.get('X-Tareekh-Call') ?? '', line)));
     } catch {
       res.status(502).json({ error: 'Speech provider unavailable. Use the browser voice.' });
     }

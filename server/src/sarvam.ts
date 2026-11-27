@@ -18,11 +18,11 @@ async function request(path: string, body: FormData | string, timeoutMs = 8500) 
   return response.json();
 }
 
-export async function transcribe(audio: Buffer, mime: string, timeoutMs = 8500) {
+export async function transcribe(audio: Buffer, mime: string, timeoutMs = 8500, language: 'hi-IN' | 'en-IN' | 'unknown' = 'hi-IN') {
   const form = new FormData();
   const extension = mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : mime.includes('mp4') ? 'mp4' : 'webm';
   form.set('file', new Blob([new Uint8Array(audio)], { type: mime }), 'utterance.' + extension);
-  form.set('language_code', 'hi-IN');
+  form.set('language_code', language);
   form.set('model', 'saaras:v4');
   form.set('mode', 'transcribe');
   const result = await request('/speech-to-text', form, timeoutMs) as { transcript?: unknown };
@@ -30,10 +30,10 @@ export async function transcribe(audio: Buffer, mime: string, timeoutMs = 8500) 
   return { text: result.transcript.trim() };
 }
 
-export async function synthesize(text: string, pace = 0.9, sampleRate?: 8000, timeoutMs = 8500) {
+export async function synthesize(text: string, pace = 0.9, sampleRate?: 8000, timeoutMs = 8500, language: 'hi' | 'en' = 'hi') {
   const safePace = Math.min(1.15, Math.max(0.65, Number.isFinite(pace) ? pace : 0.9));
   const result = await request('/text-to-speech', JSON.stringify({
-    text, language_code: 'hi-IN', model: 'bulbul:v3', speaker: 'kavya', pace: safePace,
+    text, language_code: language === 'en' ? 'en-IN' : 'hi-IN', model: 'bulbul:v3', speaker: language === 'en' ? 'aditya' : 'kavya', pace: safePace,
     ...(sampleRate && { speech_sample_rate: sampleRate, output_audio_codec: 'wav' }),
   }), timeoutMs) as { audios?: unknown };
   if (!Array.isArray(result.audios) || typeof result.audios[0] !== 'string') {

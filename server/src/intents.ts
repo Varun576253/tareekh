@@ -16,6 +16,7 @@ export type Intent =
   | 'end'
   | 'advice'
   | 'menu'
+  | 'record_question'
   | 'unknown';
 
 const patterns: [Exclude<Intent, 'unknown'>, RegExp][] = [

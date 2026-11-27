@@ -9,6 +9,7 @@ export interface LiveEvent {
   ts: string;
   channel: 'phone' | 'simulator';
   stage: CallReply['stage'];
+  language?: Language;
   intent?: string;
   text: string;
   gloss: string;
@@ -47,6 +48,7 @@ export function LiveCallPanel({ language, events }: { language: Language; events
     role: 'service',
     text: event.text,
     gloss: event.gloss,
+    language: event.language,
     meta: [
       event.intent ? intentLabel(event.intent, language) : undefined,
       event.delayMs !== undefined ? `${event.delayMs} ms` : undefined,
@@ -56,6 +58,7 @@ export function LiveCallPanel({ language, events }: { language: Language; events
     ? {
         sessionId: 'live-phone',
         stage: latest.stage,
+        language: latest.language ?? 'hi',
         text: latest.text,
         gloss: latest.gloss,
         intent: latest.intent,

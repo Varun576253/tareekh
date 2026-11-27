@@ -56,9 +56,9 @@ export function getCachedAudio(turnId: string): Buffer | null {
   return entry ? entry.wav : null;
 }
 
-export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500, persist = false): Promise<string | null> {
+export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500, persist = false, language: 'hi' | 'en' = 'hi'): Promise<string | null> {
   if (sarvamStatus().status !== 'configured' || !text.trim()) return null;
-  const cacheKey = `${pace.toFixed(2)}:${text}`;
+  const cacheKey = `${language === 'en' ? 'en:' : ''}${pace.toFixed(2)}:${text}`;
   const existingId = textToId.get(cacheKey);
   if (existingId && getCachedAudio(existingId)) return existingId;
   const filePath = diskPath(cacheKey);
@@ -66,7 +66,7 @@ export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500
     if (existsSync(filePath)) {
       return putCachedAudio(readFileSync(filePath), cacheKey);
     }
-    const wav = await synthesize(text, pace, 8000, timeoutMs);
+    const wav = await synthesize(text, pace, 8000, timeoutMs, language);
     if (persist) {
       try {
         mkdirSync(audioDir(), { recursive: true });

@@ -139,6 +139,8 @@ summary::-webkit-details-marker { display: none; }
 .turn.interim { opacity: .76; }
 .working-state { display: flex; align-items: center; color: var(--muted); gap: 7px; font-size: .86rem; padding: 3px 5px; }
 .working-state span { width: 7px; height: 7px; border-radius: 50%; background: #8b6738; }
+.mic-language { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .8rem; }
+.mic-language select { font: inherit; color: inherit; background: white; padding: 4px 6px; border: 1px solid #bbb; border-radius: 5px; }
 .case-buttons { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 18px 10px; }
 .voice-hint { display: flex; align-items: center; gap: 6px; padding: 0 18px 9px; color: var(--muted); font-size: .84rem; }
 .prompt-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 18px 10px; }

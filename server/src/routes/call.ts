@@ -6,6 +6,7 @@ import { classifyUnknownIntent } from '../classify.js';
 import type { Db } from '../db.js';
 import { recordReminderResult } from '../reminders.js';
 import { hashPhone, normalizePhone } from '../db.js';
+import { selectOpenTopics } from '../open-question.js';
 import { detectIntent } from '../intents.js';
 import { publishLiveTurn } from '../live.js';
 import { phoneSafeHindi } from '../numbers.js';
@@ -48,6 +49,13 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     ipQuota.set(ip, { ...prev, count: prev.count + 1 });
     next();
   });
+  async function routeUnrecognizedQuestion(sessionId: string, line: string, question: string) {
+    const scope = calls.openQuestionScope(sessionId, line, question);
+    if (scope) return { topics: await selectOpenTopics(question, scope === 'next_date') };
+    if (!calls.languageChosen(sessionId, line)) return { override: (await classifyUnknownIntent(question))?.intent };
+    return {};
+  }
+
   router.post('/start', (req, res) => {
     if (req.body?.reminder !== undefined && typeof req.body.reminder !== 'boolean') {
       return res.status(400).json({ error: 'Choose a regular or reminder call.' });
@@ -56,6 +64,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       return res.status(400).json({ error: 'Invalid missed-call flag.' });
     }
     res.json(calls.start(callerLine(req), {
+      chooseLanguage: true,
       reminder: req.body?.reminder === true,
       missedCall: req.body?.missedCall === true,
     }));
@@ -76,12 +85,12 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     const trimmed = value.trim();
     const cleanAlts = Array.isArray(alternatives) ? alternatives.map((item) => item.trim()).filter(Boolean) : undefined;
     let override;
+    let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
     if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req))
-      && detectIntent(trimmed) === 'unknown' && !cleanAlts?.some((alt) => detectIntent(alt) !== 'unknown')) {
-      const classified = await classifyUnknownIntent(trimmed);
-      if (classified) override = classified.intent;
+      && (confidence === undefined || confidence >= 0.55) && detectIntent(trimmed) === 'unknown' && !cleanAlts?.some((alt) => detectIntent(alt) !== 'unknown')) {
+      ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, callerLine(req), trimmed));
     }
-    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt, cleanAlts));
+    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt, cleanAlts, topics));
   });
 
   router.post('/voice-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
@@ -115,7 +124,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       try {
         const wav = await fetchTwilioRecording(recordingUrl);
         if (wav && wav.length > 44) {
-          const result = await transcribe(wav, 'audio/wav', 4000);
+          const result = await transcribe(wav, 'audio/wav', 4000, 'unknown');
           speech = result.text;
         }
       } catch {
@@ -128,21 +137,21 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     try {
       const logicStart = performance.now();
       let override;
+      let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
       if (sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
-        const classified = await classifyUnknownIntent(speech);
-        if (classified) override = classified.intent;
+        ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, line, speech));
       }
       const turn = !sessionId
-        ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true })
+        ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true, chooseLanguage: true })
         : digits === 'hangup'
           ? calls.input(line, sessionId, 'end', '', undefined, undefined, logicStart)
           : digits
           ? calls.input(line, sessionId, 'key', digits, undefined, undefined, logicStart)
           : speech
-            ? calls.input(line, sessionId, 'speech', speech, undefined, override, logicStart)
+            ? calls.input(line, sessionId, 'speech', speech, undefined, override, logicStart, undefined, topics)
             : calls.input(line, sessionId, 'silence', '', undefined, undefined, logicStart);
       const ttsStart = performance.now();
-      const audioId = digits === 'hangup' ? null : await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
+      const audioId = digits === 'hangup' || turn.stage === 'language' ? null : await ensureTurnAudio(turn.text, turn.pace ?? 0.9, 2500, false, turn.language);
       const now = performance.now();
       const delayMs = Math.round(now - startedAt);
       calls.recordTurnTimings(turn, { sttMs, logicMs: ttsStart - logicStart, ttsMs: now - ttsStart, totalMs: delayMs });
@@ -151,6 +160,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
         ts: new Date().toISOString(),
         channel: 'phone',
         stage: turn.stage,
+        language: turn.language,
         intent: turn.intent,
         text: turn.text,
         gloss: turn.gloss,
@@ -180,20 +190,22 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     if (dialStatus === 'completed') {
       return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
     }
-    const text = phoneSafeHindi(dialFailurePrompt.text);
-    const { gloss } = dialFailurePrompt;
+    const language = calls.language(sessionId, String(req.body?.CallSid || callerLine(req)));
+    const text = language === 'en' ? dialFailurePrompt.english! : phoneSafeHindi(dialFailurePrompt.text);
+    const gloss = language === 'en' ? text : dialFailurePrompt.gloss;
     const ttsStart = performance.now();
-    const audioId = await ensureTurnAudio(text, 0.9);
+    const audioId = await ensureTurnAudio(text, 0.9, 2500, false, language);
     const now = performance.now();
     const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
     const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
-    const turn = { sessionId: sessionId || 'dial', stage: 'questions' as const, intent: 'legal_aid' as const, text, gloss };
+    const turn = { sessionId: sessionId || 'dial', stage: 'questions' as const, intent: 'legal_aid' as const, text, gloss, language };
     if (sessionId) calls.recordTurnTimings(turn, { logicMs: ttsStart - startedAt, ttsMs: now - ttsStart, totalMs: now - startedAt });
     publishLiveTurn({
       id: randomUUID(),
       ts: new Date().toISOString(),
       channel: 'phone',
       stage: 'questions',
+      language,
       intent: 'legal_aid',
       text,
       gloss,

@@ -33,6 +33,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [slow, setSlow] = useState(storedSlow);
   const [interim, setInterim] = useState('');
   const [notice, setNotice] = useState('');
+  const [browserInput, setBrowserInput] = useState<'hi' | 'en' | ''>('');
   const [micError, setMicError] = useState(false);
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
@@ -96,7 +97,7 @@ export function CallSimulator({ language, status }: { language: Language; status
 
   function listen(reply: CallReply, force = false, browserOnly = false) {
     if (reply.stage === 'ended' || (!force && !voiceRequested.current)) return;
-    const useSarvam = !browserOnly && sarvam && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
+    const useSarvam = !browserOnly && !browserInput && sarvam && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
     if (!voiceSupported(Boolean(useSarvam))) { if (force) setNotice(t.useInput); return; }
     setNotice('');
     setMicError(false);
@@ -131,7 +132,7 @@ export function CallSimulator({ language, status }: { language: Language; status
       },
     };
     try {
-      capture.current = useSarvam ? listenSarvam(events, reply.sessionId) : listenBrowser(events);
+      capture.current = useSarvam ? listenSarvam(events, reply.sessionId) : listenBrowser(events, browserInput || reply.language);
     } catch {
       events.error('service');
     }
@@ -149,7 +150,7 @@ export function CallSimulator({ language, status }: { language: Language; status
       playback.current = null;
       setSpeaking(false);
       listen(reply);
-    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined, pace);
+    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined, pace, reply.language);
   }
 
   function showReply(reply: CallReply, userTurn?: Turn) {
@@ -161,7 +162,7 @@ export function CallSimulator({ language, status }: { language: Language; status
       setSlow(nextSlow);
       window.sessionStorage.setItem('tareekh-slow', nextSlow ? '1' : '0');
     }
-    const service = { role: 'service' as const, text: reply.text, gloss: reply.gloss };
+    const service = { role: 'service' as const, text: reply.text, gloss: reply.gloss, language: reply.language };
     if (reply.stage === 'ended') {
       voiceRequested.current = false;
       setCanRepeat(false);
@@ -332,11 +333,26 @@ export function CallSimulator({ language, status }: { language: Language; status
         <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}
           listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} slow={slow}
           onMic={pressMic} onMissedCall={() => void start(false, true)} onMute={toggleMute} onToggleSlow={toggleSlow}
-          onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')} />
+          onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')}
+          microphoneLanguage={call?.stage === 'questions' && voiceSupported(false) ? (
+            <label className="mic-language">
+              {language === 'hi' ? 'बोलने की भाषा' : 'Microphone language'}
+              <select value={browserInput} onChange={(event) => {
+                voiceRequested.current = false;
+                clearCapture();
+                const selected = event.target.value;
+                setBrowserInput(selected === 'hi' || selected === 'en' ? selected : '');
+              }}>
+                <option value="">{sarvam ? (language === 'hi' ? 'अपने आप' : 'Auto-detect') : (language === 'hi' ? 'जवाब की भाषा' : 'Same as replies')}</option>
+                <option value="hi">हिंदी</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+          ) : undefined} />
         {liveMode ? <LiveCallPanel language={language} events={liveEvents} /> : <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}
             repeat={canRepeat} onEntry={typeEntry} onSubmit={(value) => void send('text', value)} onPick={(number) => void send('key', String(number))} onRepeat={() => void send('key', '9')} />
-          <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(call.intent ?? ''))} />
+          <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'record_question', 'unknown'].includes(call.intent ?? ''))} />
         </div>}
       </div>
       <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />

@@ -20,6 +20,7 @@ type Failure = 'missing' | 'stale' | 'conflict' | 'restricted';
 export type Answer = {
   text: string;
   gloss: string;
+  english: string;
   answered: boolean;
   source?: Source;
   reason?: Failure;
@@ -159,9 +160,16 @@ const failures: Record<Failure, [string, string]> = {
   ],
 };
 
+const englishFailures = {
+  missing: 'I could not find an answer in the verified record. Press zero or say callback for volunteer help.',
+  stale: 'The record needs to be checked again. Press zero or say callback for volunteer help.',
+  conflict: 'The records disagree. Press zero or say callback to ask a volunteer to check.',
+  restricted: 'Your access covers the next hearing date. Press zero or say callback for help.',
+};
+
 function unavailable(reason: Failure): Answer {
   const [text, gloss] = failures[reason];
-  return { text, gloss, answered: false, reason };
+  return { text, gloss, english: englishFailures[reason], answered: false, reason };
 }
 
 function dateAnswer(date: string, source: Source, restricted: boolean, phone = false): Answer {
@@ -177,6 +185,7 @@ function dateAnswer(date: string, source: Source, restricted: boolean, phone = f
     + ' के ' + origin + ' से है, ' + checkedHi + ' को जाँचा गया। फिर से: ' + hearingHi + '।';
   return {
     answered: true,
+    english: 'Your next hearing is on ' + hearing.latin + '. The ' + (source.kind === 'order' ? 'order' : 'case record') + ' is dated ' + sourceDate.latin + ' and was checked on ' + checked.latin + '.',
     text: phone ? phoneSafeHindi(rawText) : rawText,
     gloss: 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' hai. Yeh ' + sourceDate.latin
       + ' ke ' + originGloss + ' se hai, ' + checked.latin + ' ko jaancha gaya. Phir se: ' + hearing.latin + '.',
@@ -184,13 +193,13 @@ function dateAnswer(date: string, source: Source, restricted: boolean, phone = f
   };
 }
 
-type SpokenLine = { text: string; gloss: string };
+type SpokenLine = { text: string; gloss: string; english: string };
 
 function partyLabel(party: PartyRole | null, role: Role): SpokenLine {
-  if (party === role) return { text: 'आपको', gloss: 'Aapko' };
-  if (party === 'plaintiff') return { text: 'वादी को', gloss: 'Vaadi ko' };
-  if (party === 'defendant') return { text: 'प्रतिवादी को', gloss: 'Prativaadi ko' };
-  return { text: '', gloss: '' };
+  if (party === role) return { text: 'आपको', gloss: 'Aapko', english: 'You' };
+  if (party === 'plaintiff') return { text: 'वादी को', gloss: 'Vaadi ko', english: 'The plaintiff' };
+  if (party === 'defendant') return { text: 'प्रतिवादी को', gloss: 'Prativaadi ko', english: 'The defendant' };
+  return { text: '', gloss: '', english: '' };
 }
 
 function documentLine(fact: FactRow, role: Role): SpokenLine | null {
@@ -202,7 +211,7 @@ function documentLine(fact: FactRow, role: Role): SpokenLine | null {
   const gloss = value.gloss.trim() + (value.certified ? ' ki pramanit prati' : '');
   const action = value.action === 'file' ? 'दाखिल करनी है' : 'लानी है';
   const actionGloss = value.action === 'file' ? 'daakhil karni hai' : 'laani hai';
-  return { text: party.text + ' ' + noun + ' ' + action + '।', gloss: party.gloss + ' ' + gloss + ' ' + actionGloss + '.' };
+  return { text: party.text + ' ' + noun + ' ' + action + '।', gloss: party.gloss + ' ' + gloss + ' ' + actionGloss + '.', english: party.english + ' must ' + value.action + ' ' + (value.certified ? 'a certified copy of ' : '') + value.gloss.trim() + '.' };
 }
 
 function attendanceLine(fact: FactRow, role: Role): SpokenLine | null {
@@ -210,6 +219,7 @@ function attendanceLine(fact: FactRow, role: Role): SpokenLine | null {
   const party = partyLabel(fact.party_role, role);
   return {
     text: 'आदेश के मुताबिक ' + party.text + ' खुद हाज़िर होना है।',
+    english: party.english + ' must appear in person, according to the order.',
     gloss: 'Aadesh ke mutabik ' + party.gloss.toLowerCase() + ' khud haazir hona hai.',
   };
 }
@@ -220,15 +230,21 @@ function directionLine(fact: FactRow, role: Role): SpokenLine | null {
   if (fact.party_role !== role && (/आप(?:को|का|की|के|से|\s|$)/u.test(value.text) || /\b(?:you|your|aap\w*)\b/i.test(value.gloss))) {
     return null;
   }
-  return { text: value.text.trim(), gloss: value.gloss.trim() };
+  const supporting = fact.supporting_text.trim();
+  const english = /[\u0900-\u097f]/u.test(supporting)
+    ? 'The reviewed direction is recorded in Hindi. Press zero for help from a volunteer.'
+    : supporting;
+  return { text: value.text.trim(), gloss: value.gloss.trim(), english };
 }
 
 const noDocument: SpokenLine = {
   text: 'इस रिकॉर्ड में किसी कागज़ का ज़िक्र नहीं है।',
+  english: 'The reviewed record does not specify any documents.',
   gloss: 'Is record mein kisi kagaz ka zikr nahi hai.',
 };
 const noAttendance: SpokenLine = {
   text: 'इस आदेश में आपके खुद हाज़िर होने के बारे में कुछ नहीं लिखा। वकील से पुष्टि करें।',
+  english: 'The order does not say whether you must appear in person. Please confirm with your lawyer.',
   gloss: 'Is order mein aapke khud hazir hone ke baare mein kuch nahi likha. Vakil se pushti karein.',
 };
 
@@ -254,7 +270,7 @@ export function buildAnswer(db: Db, options: {
   const dateHi = phone ? spokenHindiDate(source.date) : date.hindi;
   let lines: (SpokenLine | null)[];
   if (intent === 'last_order') {
-    lines = [{ text: dateHi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.' }];
+    lines = [{ text: dateHi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.', english: 'The order dated ' + date.latin + ' says:' }];
     lines.push(...facts.map((fact) => directionLine(fact, role)));
     for (const relatedKind of ['document', 'attendance'] as const) {
       const related = readFacts(db, caseId, relatedKind, latest.id);
@@ -269,12 +285,14 @@ export function buildAnswer(db: Db, options: {
       const hearingHi = phone ? spokenHindiDate(nextDate.date) : hearing.hindi;
       lines.push({
         text: 'आदेश में अगली तारीख ' + hearingHi + ' दर्ज है।',
+        english: 'The order lists ' + hearing.latin + ' as the next hearing date.',
         gloss: 'Aadesh mein agli tareekh ' + hearing.latin + ' darj hai.',
       });
     }
     const terms = findGlossaryTermsInOrder(source.text);
     if (terms.length) {
       lines.push({
+        english: 'You can ask me to explain ' + terms[0].labelLatin + '.',
         text: `मतलब पूछने के लिए बोलिए, “${terms[0].labelHindi} का मतलब क्या है?”`,
         gloss: `Matlab poochhne ke liye boliye, “${terms[0].labelLatin} ka matlab kya hai?”`,
       });
@@ -296,9 +314,22 @@ export function buildAnswer(db: Db, options: {
   return {
     text: phone ? phoneSafeHindi(joined) : joined,
     gloss: lines.map((line) => line!.gloss).join(' '),
+    english: lines.map((line) => line!.english).filter(Boolean).join(' '),
     answered: true,
     source,
   };
+}
+
+export function buildDirectionAnswers(db: Db, caseId: number, role: Role): Answer[] {
+  const latest = db.prepare('SELECT id FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
+    .get(caseId) as { id: number } | undefined;
+  if (!latest) return [];
+  const facts = readFacts(db, caseId, 'direction', latest.id);
+  if (validateFacts(facts, caseId, nowIso(db))) return [];
+  return facts.flatMap((fact) => {
+    const line = directionLine(fact, role);
+    return line ? [{ ...line, answered: true, source: sourceFromFact(fact) }] : [];
+  });
 }
 
 export function buildSummaryAnswer(db: Db, options: {
@@ -315,6 +346,7 @@ export function buildSummaryAnswer(db: Db, options: {
     text: phone ? phoneSafeHindi(text) : text,
     gloss: `${next.gloss} ${order.gloss}`,
     answered: true,
+    english: next.english + ' ' + order.english,
     source: order.source ?? next.source,
   };
 }
@@ -325,11 +357,13 @@ export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'ne
     .get(caseId) as { case_no: string; cnr: string | null; court: string; plaintiff: string; defendant: string } | undefined;
   if (!row) return unavailable('missing');
   const spoken = speakCaseNumber(row.case_no);
+  const english = 'Your case number is ' + row.case_no + '. It is listed at ' + row.court + '.' + (row.cnr ? ' The CNR is ' + row.cnr + '.' : '');
   if (phone) {
     const cnrNote = row.cnr ? ` सी एन आर ${speakCaseNumber(row.cnr).hindi} है।` : '';
     const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
     return {
       answered: true,
+      english,
       text: phoneSafeHindi(`आपका मामला ${spoken.hindi} है। यह ${row.court} में चल रहा है।${cnrNote}`),
       gloss: `Aapka maamla ${spoken.gloss} (${row.case_no}) hai. Yeh ${row.court} mein chal raha hai.${cnrGloss}`,
     };
@@ -338,6 +372,7 @@ export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'ne
   const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
   return {
     answered: true,
+    english,
     text: `आपका मामला ${spoken.hindi} (${row.case_no}) है। यह ${row.court} में चल रहा है।${cnrNote}`,
     gloss: `Aapka maamla ${spoken.gloss} (${row.case_no}) hai. Yeh ${row.court} mein chal raha hai.${cnrGloss}`,
   };
@@ -357,6 +392,7 @@ export function buildShortAnswer(db: Db, options: {
       answered: true,
       text: phone ? phoneSafeHindi(text) : text,
       gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai. Phir se: ${hearing.latin}.`,
+      english: 'Your next hearing is on ' + hearing.latin + '.',
       source: scope === 'next_date' ? { ...next.source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : next.source,
     };
   }
@@ -373,6 +409,7 @@ export function buildShortAnswer(db: Db, options: {
       answered: true,
       text: phone ? phoneSafeHindi(text) : text,
       gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai.${docGloss} Phir se: ${hearing.latin}.`,
+      english: 'Your next hearing is on ' + hearing.latin + '.' + (docs.answered ? ' ' + docs.english : ''),
       source: docs.source ?? next.source,
     };
   }

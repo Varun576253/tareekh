@@ -7,6 +7,7 @@ import type { Copy } from '../i18n';
 interface PhoneProps {
   labels: Copy;
   stage?: Stage;
+  microphoneLanguage?: import('react').ReactNode;
   working: boolean;
   listening: boolean;
   speaking: boolean;
@@ -32,7 +33,7 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
   const micLabel = !active ? state.stage === 'ended' ? t.startAgain : t.start
     : state.listening ? t.stop : !state.supported ? t.speechOff : state.speaking ? t.interrupt : t.tap;
   const stageHint = state.stage === 'pin' ? t.privacyNote : state.stage === 'pick' ? t.choose :
-    state.stage === 'locked' ? t.locked : active ? t.requests : t.introHint;
+    state.stage === 'language' ? 'हिंदी / English' : state.stage === 'locked' ? t.locked : active ? t.requests : t.introHint;
 
   return (
     <section className="phone" aria-label={t.line} data-testid="phone-panel">
@@ -63,6 +64,7 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
         <div className="mic-caption">
           <strong>{micLabel}</strong>
           <p>{active && !state.supported ? t.useInput : stageHint}</p>
+          {state.microphoneLanguage}
         </div>
         <div className="phone-actions-row">
           <button

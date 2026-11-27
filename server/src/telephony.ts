@@ -144,15 +144,18 @@ export function legalAidDestination(): string | undefined {
 }
 
 export function renderVoiceXml(
-  turn: { text: string; stage: string; sessionId: string; dialNumber?: string },
+  turn: { text: string; stage: string; sessionId: string; language?: 'hi' | 'en'; dialNumber?: string },
   actionUrl = '/api/call/voice-webhook',
   options?: { audioUrl?: string; phoneStt?: 'saaras' | 'twilio' },
 ) {
   const spoken = escapeXml(turn.text);
-  const sayVoice = escapeXml(process.env.SAY_VOICE?.trim() || 'Polly.Aditi');
+  const language = turn.language === 'en' ? 'en-IN' : 'hi-IN';
+  const sayVoice = escapeXml((turn.language === 'en' ? process.env.SAY_VOICE_EN : process.env.SAY_VOICE)?.trim() || 'Polly.Aditi');
   const promptTag = options?.audioUrl
     ? `<Play>${escapeXml(options.audioUrl)}</Play>`
-    : `<Say language="hi-IN" voice="${sayVoice}">${spoken}</Say>`;
+    : turn.stage === 'language'
+      ? '<Say language="hi-IN" voice="Polly.Aditi">हिंदी में जवाब सुनने के लिए एक दबाइए।</Say><Say language="en-IN" voice="Polly.Aditi">For English replies, press two.</Say>'
+      : `<Say language="${language}" voice="${sayVoice}">${spoken}</Say>`;
   if (turn.dialNumber && turn.dialNumber === legalAidDestination()) {
     const from = process.env.TELEPHONY_FROM_NUMBER?.trim();
     const callerAttr = from ? ` callerId="${escapeXml(from)}"` : '';
@@ -170,7 +173,7 @@ export function renderVoiceXml(
   const gatherAttrs = turn.stage === 'pin'
     ? 'numDigits="4" timeout="8" actionOnEmptyResult="true" hints="0,1,2,3,4,5,6,7,8,9,एक,दो,तीन,चार,पाँच,छह,सात,आठ,नौ,शून्य,ek,do,teen,chaar,paanch,chhe,saat,aath,nau,shunya"'
     : 'numDigits="1" finishOnKey="" timeout="6" actionOnEmptyResult="true"';
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="dtmf speech" language="hi-IN" speechTimeout="auto" ${gatherAttrs} action="${action}" method="POST">${promptTag}</Gather></Response>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="dtmf speech" language="${language}" speechTimeout="auto" ${gatherAttrs} action="${action}" method="POST">${promptTag}</Gather></Response>`;
 }
 
 export function renderRejectXml() {

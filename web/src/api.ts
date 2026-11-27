@@ -14,7 +14,7 @@ export class ApiError extends Error {
   }
 }
 
-export type Stage = 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
+export type Stage = 'language' | 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 export type InputKind = 'speech' | 'text' | 'key' | 'silence' | 'end';
 
 export interface Source {
@@ -30,6 +30,7 @@ export interface Source {
 export interface CallReply {
   sessionId: string;
   stage: Stage;
+  language: 'hi' | 'en';
   text: string;
   gloss: string;
   intent?: string;

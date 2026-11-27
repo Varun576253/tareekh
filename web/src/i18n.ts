@@ -135,7 +135,7 @@ export function intentLabel(intent: string, language: Language) {
     advice: ['कानूनी सलाह', 'Legal advice'], menu: ['विकल्प', 'Menu'], summary: ['पूरी जानकारी', 'Full brief'],
     court_info: ['अदालत', 'Court info'], glossary: ['शब्दकोश', 'Glossary'], legal_aid: ['15100 सहायता', '15100 Legal Aid'],
     safety_money: ['सुरक्षा चेतावनी', 'Safety alert'], safety_threat: ['112 आपात मदद', '112 Emergency'],
-    affirm: ['विकल्प', 'Menu'], slower: ['धीमी गति', 'Slow voice'], unknown: ['सवाल स्पष्ट नहीं', 'Question unclear'],
+    affirm: ['विकल्प', 'Menu'], slower: ['धीमी गति', 'Slow voice'], record_question: ['केस रिकॉर्ड का सवाल', 'Case record question'], unknown: ['सवाल स्पष्ट नहीं', 'Question unclear'],
     pin: [hi.privatePin, en.privatePin], case_pick: [hi.choose, en.choose],
   };
   const label = labels[intent];

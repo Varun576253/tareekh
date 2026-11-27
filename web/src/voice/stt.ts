@@ -48,11 +48,11 @@ export function voiceSupported(sarvam: boolean) {
   return window.isSecureContext && Boolean(recognitionConstructor() || (sarvam && navigator.mediaDevices && 'MediaRecorder' in window));
 }
 
-export function listenBrowser(events: VoiceEvents): Listening {
+export function listenBrowser(events: VoiceEvents, language: 'hi' | 'en'): Listening {
   const Constructor = recognitionConstructor();
   if (!Constructor) throw new Error('Speech recognition unavailable');
   const recognition = new Constructor();
-  recognition.lang = 'hi-IN';
+  recognition.lang = language === 'en' ? 'en-IN' : 'hi-IN';
   recognition.interimResults = true;
   recognition.continuous = false;
   recognition.maxAlternatives = 3;

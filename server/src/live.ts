@@ -5,6 +5,7 @@ export type LiveTurnEvent = {
   ts: string;
   channel: 'phone' | 'simulator';
   stage: string;
+  language?: 'hi' | 'en';
   intent?: string;
   text: string;
   gloss: string;

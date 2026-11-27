@@ -7,6 +7,7 @@ export interface Turn {
   role: 'user' | 'service';
   text: string;
   gloss?: string;
+  language?: Language;
   meta?: string;
 }
 
@@ -68,7 +69,7 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
               {turn.role === 'service' ? <><Icon name="waveform" size={14} />{t.tareekh}</> : t.you}
               {turn.meta && <span className="turn-meta">{turn.meta}</span>}
             </div>
-            <p lang={turn.role === 'service' ? 'hi' : undefined}>{turn.text}</p>
+            <p lang={turn.role === 'service' ? turn.language ?? 'hi' : undefined}>{turn.text}</p>
             {turn.gloss && turn.gloss !== turn.text && <p className="gloss" lang="hi-Latn">{turn.gloss}</p>}
           </div>
         ))}
@@ -77,6 +78,10 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
       </div>
       {active && !readOnly && <>
         {stage === 'pin' && <p className="voice-hint"><Icon name="mic" size={14} />{t.pinExample}</p>}
+        {stage === 'language' && <div className="case-buttons" role="group" aria-label={language === 'hi' ? 'जवाब की भाषा' : 'Reply language'}>
+          <button className="button light-button" type="button" data-testid="reply-hindi" lang="hi" disabled={pending} onClick={() => onPick(1)}>हिंदी</button>
+          <button className="button light-button" type="button" data-testid="reply-english" lang="en" disabled={pending} onClick={() => onPick(2)}>English</button>
+        </div>}
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
         </div>}

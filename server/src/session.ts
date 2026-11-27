@@ -8,13 +8,15 @@ import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
+import { canRouteOpenQuestion, localOpenQuestion, type Topic } from './open-question.js';
 import { legalAidDestination } from './telephony.js';
 
-type Stage = 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
+type Stage = 'language' | 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 type Kind = 'speech' | 'text' | 'key' | 'silence' | 'end';
 type Link = { caseId: number; label: string; court: string; role: Role; scope: 'full' | 'next_date' };
 type Reminder = { id: number; callerId: number; caseId: number };
-type Prompt = { text: string; gloss: string };
+type Language = 'hi' | 'en';
+type Prompt = { text: string; gloss: string; english?: string };
 type Confirmation = { type: 'case'; choice: number } | { type: 'intent'; intent: Intent };
 
 interface Session {
@@ -28,6 +30,8 @@ interface Session {
   inputStarted?: number;
   usedFallback?: boolean;
   stage: Stage;
+  language?: Language;
+  chooseLanguage?: boolean;
   digits: string;
   wrongPins: number;
   unheard: number;
@@ -47,6 +51,7 @@ interface Session {
 
 interface Turn extends Prompt {
   sessionId: string;
+  language: Language;
   stage: Stage;
   intent?: Intent;
   answered?: boolean;
@@ -57,6 +62,17 @@ interface Turn extends Prompt {
   source?: ReturnType<typeof buildAnswer>['source'];
   cases?: { number: number; label: string }[];
   event?: 'reminder' | 'callback' | 'missed_call' | 'transfer_15100';
+}
+
+const languagePrompt = {
+  text: 'हिंदी में जवाब सुनने के लिए एक दबाइए। For English replies, press two.',
+  gloss: 'Hindi replies: press 1. English replies: press 2.',
+};
+
+function parseLanguage(value: string): Language | undefined {
+  const choice = value.trim().normalize('NFC').replace(/[.!?।]+$/u, '').replace(/\u093c/g, '');
+  if (/^(?:1|१|one|ek|एक|hindi|हिंदी|हिन्दी)$/iu.test(choice)) return 'hi';
+  if (/^(?:2|२|two|do|दो|english|इंग्लिश|अंग्रेजी)$/iu.test(choice)) return 'en';
 }
 
 const prompts = {
@@ -77,10 +93,12 @@ const prompts = {
     gloss: 'Namaste. Yeh Tareekh ki yaad dilaane waali call hai. Jaankari sunne ke liye apna chaar ank ka PIN boliye ya keypad par dabaiye.',
   },
   menu: {
+    english: "Ask about your next hearing, the last order, documents, or attendance. You can also ask a question in your own words.",
     text: 'आप अगली तारीख़, पिछले आदेश, काग़ज़ों या हाज़िरी के बारे में पूछ सकते हैं।',
     gloss: 'Aap agli tareekh, pichhle aadesh, kaagazon ya haaziri ke baare mein poochh sakte hain.',
   },
   phoneMenu: {
+    english: "Ask a case question, or press one for the date, two for the last order, three for documents, four for attendance, five for a summary, six for the source, eight for legal aid, or nine to repeat.",
     text: 'तारीख़ के लिए एक, पिछला आदेश दो, काग़ज़ तीन, हाज़िरी चार, पूरा हाल पाँच, तारीख़ का स्रोत छह, कानूनी मदद आठ, फिर सुनने के लिए नौ दबाइए।',
     gloss: 'Tareekh ek, pichhla aadesh do, kaagaz teen, haaziri chaar, poora haal paanch, srot chhah, kaanooni madad aath, phir sunne ke liye nau.',
   },
@@ -97,18 +115,22 @@ const prompts = {
     gloss: 'Teen koshishein ho gayi hain. Swayamsevak se madad maangne ke liye zero dabaaiye, ya call band kijiye.',
   },
   restricted: {
+    english: "This phone is not authorised to hear the case record. Press zero for volunteer help.",
     text: 'इस फ़ोन पर यह जानकारी बोलने की अनुमति नहीं है। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
     gloss: 'Is phone par yeh jaankari bolne ki anumati nahin hai. Swayamsevak se baat karne ke liye zero dabaaiye.',
   },
   limited: {
+    english: "Your access covers the next hearing date. Press zero to ask a volunteer for help.",
     text: 'आपकी अनुमति में सिर्फ़ अगली तारीख़ शामिल है। और जानकारी के लिए शून्य दबाकर स्वयंसेवक से मदद माँगिए।',
     gloss: 'Aapki anumati mein sirf agli tareekh shaamil hai. Aur jaankari ke liye zero dabaakar swayamsevak se madad maangiye.',
   },
   unsure: {
+    english: "I did not hear that clearly. Please try again.",
     text: 'मुझे साफ़ सुनाई नहीं दिया। एक बार फिर कहिए।',
     gloss: 'Mujhe saaf sunaai nahin diya. Ek baar phir kahiye.',
   },
   keys: {
+    english: "You can use the keypad. Press zero for volunteer help.",
     text: 'आप कीपैड इस्तेमाल कर सकते हैं। स्वयंसेवक से मदद माँगने के लिए शून्य दबाइए।',
     gloss: 'Aap keypad istemaal kar sakte hain. Swayamsevak se madad maangne ke liye zero dabaaiye.',
   },
@@ -117,52 +139,64 @@ const prompts = {
     gloss: 'Apna poora PIN keypad par dabaaiye. Madad chahiye to callback boliye.',
   },
   advice: {
+    english: "I can read the verified record. Ask your lawyer for legal advice or an outcome prediction. For free legal aid, call 15100 or press eight.",
     text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए, या 8 दबाइए, मैं जोड़ देती हूँ।',
     gloss: 'Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Muft kaanooni sahayata ke liye 15100 par call kijiye, ya 8 dabaaiye, main jod deti hoon.',
   },
   legalAid: {
+    english: "Call 15100 for free legal aid. I am connecting you now.",
     text: 'मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए। मैं आपको 15100 से जोड़ रही हूँ।',
     gloss: 'Muft kaanooni sahayata ke liye 15100 par call kijiye. Main aapko 15100 se jod rahi hoon.',
   },
   safetyMoney: {
+    english: "Tareekh and the court do not ask for money or one-time passwords by phone. Do not share them. Press zero for help.",
     text: 'तारीख़ या अदालत कभी फ़ोन पर पैसे या ओटीपी नहीं माँगती। किसी को पैसे या ओटीपी मत दीजिए। मदद के लिए शून्य दबाइए।',
     gloss: 'Tareekh ya court kabhi phone par paise ya OTP nahin maangta. Kisi ko paise ya OTP mat dijiye. Madad ke liye zero dabaaiye.',
   },
   safetyThreat: {
+    english: "If you are in danger or being threatened, call 112 now. Press zero for volunteer help.",
     text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी 112 पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
     gloss: 'Agar aapko dhamki mil rahi hai ya khatra hai, to abhi 112 par call kijiye. Swayamsevak se baat karne ke liye zero dabaaiye.',
   },
   glossaryUnknown: {
+    english: "I could not find that term in the glossary. Please repeat it or ask your lawyer.",
     text: 'इस शब्द की जानकारी शब्दकोश में नहीं मिली। कृपया शब्द फिर से बोलिए या अपने वकील से पक्का कीजिए।',
     gloss: 'Is shabd ki jaankari shabdkosh mein nahi mili. Kripya shabd phir se boliye ya apne vakil se pakka kijiye.',
   },
   callback: {
+    english: "I have recorded your request for volunteer help.",
     text: 'आपकी मदद का अनुरोध दर्ज हो गया है। स्वयंसेवक इसे देखेंगे।',
     gloss: 'Aapki madad ka anurodh darj ho gaya hai. Swayamsevak ise dekhenge.',
   },
   ended: {
+    english: "Thank you. The call has ended.",
     text: 'धन्यवाद। कॉल समाप्त हो गई है।',
     gloss: 'Dhanyavaad. Call samaapt ho gayi hai.',
   },
 };
 
 const phoneAdvice: Prompt = {
+  english: prompts.advice.english,
   text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य पर कॉल कीजिए, या आठ दबाइए।',
   gloss: prompts.advice.gloss,
 };
 const legalAidConnect: Prompt = {
+  english: 'I am connecting you to free legal aid.',
   text: 'मुफ़्त कानूनी सहायता के लिए मैं आपकी कॉल जोड़ रही हूँ।',
   gloss: prompts.legalAid.gloss,
 };
 const legalAidDirect: Prompt = {
+  english: 'Call 15100 for free legal aid. You may ask another question.',
   text: 'मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य, पर कॉल कीजिए। फिर से सुनिए, एक पाँच एक शून्य शून्य। आप आगे कोई भी सवाल पूछ सकते हैं।',
   gloss: 'Muft kaanooni sahayata ke liye ek paanch ek shunya shunya par call kijiye. Phir se suniye, ek paanch ek shunya shunya.',
 };
 const phoneSafetyThreat: Prompt = {
+  english: prompts.safetyThreat.english,
   text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी एक एक दो पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
   gloss: prompts.safetyThreat.gloss,
 };
 export const dialFailurePrompt: Prompt = {
+  english: 'I could not connect the call. You can dial 15100 directly or ask another question.',
   text: 'जुड़ नहीं पाया, एक पाँच एक शून्य शून्य पर खुद कॉल कीजिए। आप आगे कोई भी सवाल पूछ सकते हैं।',
   gloss: 'Jud nahi paaya, 15100 par khud call kijiye. Aap aage koi bhi sawaal poochh sakte hain.',
 };
@@ -217,6 +251,7 @@ export function createCallService(db: Db) {
   const attempts = new Map<string, { count: number; until: number }>();
   const incoming: Reminder[] = [];
   const turnLogs = new WeakMap<Turn, number>();
+  const openTurns = new WeakMap<Session, { question: string; topics: Topic[] }>();
   const expiry = 15 * 60_000;
   const pinWindow = 60_000;
 
@@ -247,11 +282,12 @@ export function createCallService(db: Db) {
   }
 
   function reply(session: Session, prompt: Prompt, extra: Partial<Turn> = {}): Turn {
-    const spokenText = session.phone && prompt.text ? phoneSafeHindi(prompt.text) : prompt.text;
+    const english = session.language === 'en' ? prompt.english : undefined;
+    const spokenText = english ?? (session.phone && prompt.text ? phoneSafeHindi(prompt.text) : prompt.text);
     session.lastText = spokenText;
     saveSession(session);
     const caseContext = session.stage === 'questions' && session.link ? { caseLabel: session.link.label, court: session.link.court } : {};
-    return { sessionId: session.id, stage: session.stage, text: spokenText, gloss: prompt.gloss, ...caseContext, ...extra };
+    return { sessionId: session.id, stage: session.stage, language: session.language ?? 'hi', text: spokenText, gloss: english ?? prompt.gloss, ...caseContext, ...extra };
   }
 
   function hasAccess(reminder: Reminder): boolean {
@@ -273,7 +309,7 @@ export function createCallService(db: Db) {
     }
   }
 
-  function start(line: string, options: boolean | { reminder?: boolean; reminderId?: number; missedCall?: boolean; phoneHash?: string; phone?: boolean } = false) {
+  function start(line: string, options: boolean | { reminder?: boolean; reminderId?: number; missedCall?: boolean; phoneHash?: string; phone?: boolean; chooseLanguage?: boolean } = false) {
     const reminder = typeof options === 'boolean' ? options : Boolean(options.reminder || options.reminderId);
     const reminderId = typeof options === 'object' ? options.reminderId : undefined;
     const missedCall = typeof options === 'object' && Boolean(options.missedCall) && !reminder;
@@ -315,7 +351,7 @@ export function createCallService(db: Db) {
     if (reminder && !locked && !selected) throw new CallError(404, 'There is no pending reminder.');
     const session: Session = {
       id: randomUUID(), line, lockKey, phoneHash, phone: typeof options === 'object' && options.phone, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
-      unheard: 0, silences: 0, touched: now, reminder: selected,
+      unheard: 0, silences: 0, touched: now, reminder: selected, chooseLanguage: typeof options === 'object' && options.chooseLanguage,
     };
     sessions.set(session.id, session);
     const startPrompt = session.stage === 'locked'
@@ -351,6 +387,7 @@ export function createCallService(db: Db) {
     if (link.scope === 'next_date' && intent !== 'next_date') {
       return logged(session, repeat ? 'repeat' : intent, reply(session, prompts.limited, { answered: false }));
     }
+    openTurns.delete(session);
     session.lastIntent = intent;
     if (!continuation && !repeat) session.page = 0;
     let result = session.phone && intent === 'next_date'
@@ -363,6 +400,7 @@ export function createCallService(db: Db) {
     if (intent === 'next_date' && result.answered && session.askedJudgmentDate) {
       result = {
         ...result,
+        english: `The court decides when to give judgment. ${result.english}`,
         text: `फ़ैसला अदालत तय करती है। ${result.text}`,
         gloss: `Faisla adaalat tay karti hai. ${result.gloss}`,
       };
@@ -372,11 +410,14 @@ export function createCallService(db: Db) {
     if (session.phone && result.answered) {
       const text = spokenPages(result.text);
       const gloss = spokenPages(result.gloss);
-      const page = Math.min(session.page ?? 0, text.length - 1);
-      session.more = page + 1 < text.length;
+      const english = spokenPages(result.english);
+      const pages = session.language === 'en' ? english : text;
+      const page = Math.min(session.page ?? 0, pages.length - 1);
+      session.more = page + 1 < pages.length;
       spoken = {
         ...result,
-        text: text[page] + (session.more ? ' और सुनने के लिए दो दबाइए।' : ''),
+        english: (english[page] ?? result.english) + (session.more ? ' Press two to hear more.' : ''),
+        text: (text[page] ?? result.text) + (session.more ? ' और सुनने के लिए दो दबाइए।' : ''),
         gloss: gloss[page] ?? result.gloss,
       };
     } else session.more = false;
@@ -386,7 +427,7 @@ export function createCallService(db: Db) {
   }
 
   function logged(session: Session, intent: Intent, turn: Turn, continuation = false) {
-    const question = !continuation && (intent === 'summary' || isQuestion(intent));
+    const question = !continuation && (intent === 'summary' || intent === 'record_question' || isQuestion(intent));
     const logicMs = session.inputStarted === undefined ? null : performance.now() - session.inputStarted;
     const row = db.prepare(`INSERT INTO call_log (session_id, intent, answered, needed_repeat, ts, verified_answer, fallback_used, latency_ms, logic_ms)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(session.id, intent, Number(turn.answered ?? false),
@@ -429,9 +470,10 @@ export function createCallService(db: Db) {
     if (session.reminder) return answer(session, 'next_date');
     if (session.phone) {
       const spoken = speakCaseNumber(link.label);
-      return reply(session, { text: `मामला ${spoken.hindi}। ${prompts.phoneMenu.text}`, gloss: prompts.phoneMenu.gloss });
+      return reply(session, { text: `मामला ${spoken.hindi}। ${prompts.phoneMenu.text}`, gloss: prompts.phoneMenu.gloss, english: `Case ${link.label}. ${prompts.phoneMenu.english}` });
     }
     return reply(session, {
+      english: `Case ${link.label} is open. ${prompts.menu.english}`,
       text: `मामला ${link.label} खुल गया। ${prompts.menu.text}`,
       gloss: `Maamla ${link.label} khul gaya. ${prompts.menu.gloss}`,
     });
@@ -474,7 +516,16 @@ export function createCallService(db: Db) {
       session.stage = 'questions';
       return reply(session, prompts.restricted);
     }
-    const authorized = links(matched.id).filter((link) => !session.reminder || session.reminder.caseId === link.caseId);
+    if (session.chooseLanguage) {
+      session.stage = 'language';
+      return reply(session, languagePrompt);
+    }
+    return selectCase(session);
+  }
+
+  function selectCase(session: Session) {
+    if (!speakAllowed(session)) { session.stage = 'questions'; return reply(session, prompts.restricted); }
+    const authorized = links(session.callerId!).filter((link) => !session.reminder || session.reminder.caseId === link.caseId);
     if (authorized.length === 0) {
       session.stage = 'questions';
       return reply(session, prompts.restricted);
@@ -488,17 +539,19 @@ export function createCallService(db: Db) {
     const gloss = cases.map(({ number, label }) => `${number} dabaaiye, maamla ${label}`).join('. ');
     const countLabel = session.phone ? toSpokenHindi(cases.length) : String(cases.length);
     return reply(session, {
+      english: 'Choose a case. ' + cases.map(({ number, label }) => `Press ${number} for case ${label}.`).join(' '),
       text: `आपके ${countLabel} मामले हैं। ${text}। कौन सा मामला सुनना है?`,
       gloss: `Aapke ${cases.length} maamle hain. ${gloss}. Kaunsa maamla sunna hai?`,
     }, { cases });
   }
 
-  function askAgain(session: Session, firstPrompt = prompts.unsure) {
+  function askAgain(session: Session, firstPrompt: Prompt = prompts.unsure) {
     session.unheard += 1;
     if (session.unheard >= 3) {
       callback(session, 'Repeated unheard speech');
       session.stage = 'ended';
       return reply(session, {
+        english: 'I recorded your request for volunteer help. Thank you for calling.',
         text: 'आपकी मदद का अनुरोध दर्ज हो गया है। स्वयंसेवक आपसे संपर्क करेंगे। धन्यवाद, कॉल समाप्त हो गई है।',
         gloss: 'Aapki madad ka anurodh darj ho gaya hai. Swayamsevak aapse sampark karenge. Dhanyavaad, call samaapt ho gayi hai.',
       }, { intent: 'callback', answered: true, event: 'callback' });
@@ -517,9 +570,24 @@ export function createCallService(db: Db) {
     const contact = row?.lawyer_contact?.trim();
     if (!contact || session.phone) return logged(session, 'advice', reply(session, basePrompt, { answered: false }));
     return logged(session, 'advice', reply(session, {
+      english: `${basePrompt.english} (${contact})`,
       text: `मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए, या 8 दबाइए, मैं जोड़ देती हूँ। (${contact})`,
       gloss: `Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Muft kaanooni sahayata ke liye 15100 par call kijiye, ya 8 dabaaiye, main jod deti hoon. (${contact})`,
     }, { answered: false }));
+  }
+
+  function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {
+    const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
+    if (!link || !speakAllowed(session)) return reply(session, prompts.restricted);
+    const result = localOpenQuestion(db, { ...link, phone: session.phone }, question, topics);
+    if (!result) return;
+    session.lastIntent = undefined;
+    session.more = false;
+    session.lastFailure = result.reason;
+    openTurns.set(session, { question, topics });
+    return logged(session, mode === 'open' ? 'record_question' : mode, reply(session, result, {
+      answered: result.answered, source: result.source, pace: mode === 'slower' ? 0.75 : undefined,
+    }));
   }
 
   function resolveIntent(session: Session, intent: Intent, rawValue = '') {
@@ -546,10 +614,19 @@ export function createCallService(db: Db) {
     if (intent === 'glossary') {
       const entry = lookupGlossaryTerm(rawValue);
       if (!entry) return logged(session, 'glossary', reply(session, prompts.glossaryUnknown, { answered: false }));
-      return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss }, { answered: true }));
+      return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss, english: entry.english }, { answered: true }));
     }
     if (intent === 'menu' || intent === 'affirm') {
       return logged(session, intent, reply(session, session.phone ? prompts.phoneMenu : prompts.menu, { answered: true }));
+    }
+    if (intent === 'repeat' || intent === 'slower') {
+      const previous = openTurns.get(session);
+      if (previous) {
+        const turn = openAnswer(session, previous.question, previous.topics, intent);
+        if (turn) return turn;
+        openTurns.delete(session);
+        return reply(session, { text: 'यह जवाब अब सत्यापित रिकॉर्ड में नहीं मिला।', gloss: 'Yeh jawaab ab satyaapit record mein nahi mila.', english: 'I can no longer verify that answer in the case record.' }, { answered: false });
+      }
     }
     if (intent === 'slower') {
       const target = session.lastIntent;
@@ -565,6 +642,7 @@ export function createCallService(db: Db) {
         }));
       }
       return logged(session, 'slower', reply(session, {
+        english: `I will speak more slowly. ${session.phone ? prompts.phoneMenu.english : prompts.menu.english}`,
         text: `ठीक है, मैं धीरे बोलती हूँ। ${session.phone ? prompts.phoneMenu.text : prompts.menu.text}`,
         gloss: `Theek hai, main dheere bolti hoon. ${prompts.menu.gloss}`,
       }, { answered: true, pace: 0.75 }));
@@ -583,7 +661,7 @@ export function createCallService(db: Db) {
 
   function input(
     line: string, id: string, kind: Kind, value: string,
-    confidence?: number, overrideIntent?: Intent, startedAt = performance.now(), alternatives?: string[],
+    confidence?: number, overrideIntent?: Intent, startedAt = performance.now(), alternatives?: string[], openTopics: Topic[] = [],
   ): Turn {
     const session = loadSession(line, id);
     if (!session || session.line !== line || Date.now() - session.touched > expiry) {
@@ -631,6 +709,7 @@ export function createCallService(db: Db) {
             const date = describeDate(source.date);
             const checked = describeDate(indiaDate(source.verifiedAt));
             return reply(session, {
+              english: `The record is dated ${date.latin} and was checked on ${checked.latin}.`,
               text: `रिकॉर्ड ${spokenHindiDate(source.date)} का है। इसे ${spokenHindiDate(indiaDate(source.verifiedAt))} को जाँचा गया।`,
               gloss: `Record ${date.latin} ka hai. Ise ${checked.latin} ko jaancha gaya.`,
             });
@@ -645,6 +724,20 @@ export function createCallService(db: Db) {
       session.stage = 'ended';
       session.digits = '';
       return logged(session, 'end', reply(session, prompts.ended, { answered: true }));
+    }
+    if (session.stage === 'language') {
+      if (intent === 'callback') return callback(session);
+      if (kind === 'silence') {
+        if (++session.silences < 3) return reply(session, languagePrompt);
+        session.stage = 'ended';
+        return reply(session, prompts.ended);
+      }
+      session.silences = 0;
+      const selected = [value, ...altList].map(parseLanguage).find(Boolean);
+      if (!selected || (kind === 'speech' && confidence !== undefined && confidence < 0.55)) return reply(session, languagePrompt);
+      session.language = selected;
+      session.unheard = 0;
+      return selectCase(session);
     }
     if (kind === 'silence') {
       session.silences += 1;
@@ -681,7 +774,7 @@ export function createCallService(db: Db) {
         if (session.unheard >= 1) return askAgain(session);
         session.unheard++;
         session.confirmation = { type: 'case', choice: choice! };
-        return reply(session, { text: `मामला नंबर ${choice} कहा था?`, gloss: `Maamla number ${choice} kaha tha?` });
+        return reply(session, { english: `Did you say case number ${choice}?`, text: `मामला नंबर ${choice} कहा था?`, gloss: `Maamla number ${choice} kaha tha?` });
       }
       session.unheard = 0;
       return choose(session, link);
@@ -694,7 +787,24 @@ export function createCallService(db: Db) {
       if (session.unheard >= 1) return askAgain(session);
       session.unheard++;
       session.confirmation = { type: 'intent', intent: picked };
-      return reply(session, { text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
+      return reply(session, { english: `Did you ask about ${picked.replaceAll("_", " ")}?`, text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
+    }
+    if (session.language && (kind === 'text' || kind === 'speech') && resolvedValue.trim()) {
+      if (canRouteOpenQuestion(resolvedValue, picked)) {
+        const turn = openAnswer(session, resolvedValue, openTopics);
+        if (turn) {
+          session.unheard = 0;
+          return turn;
+        }
+      }
+      if (picked === 'unknown') {
+        session.unheard = 0;
+        return logged(session, 'unknown', reply(session, {
+          text: 'इस सवाल का जवाब जाँचे हुए केस रिकॉर्ड में नहीं मिला। कोई और सवाल पूछिए, या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
+          gloss: 'Is sawaal ka jawaab jaanche hue case record mein nahi mila. Koi aur sawaal poochhiye, ya madad ke liye zero dabaaiye.',
+          english: 'I could not find an answer in the verified case record. Ask another case question, or press zero for volunteer help.',
+        }, { answered: false }));
+      }
     }
     if (picked !== 'unknown') session.unheard = 0;
     return resolveIntent(session, picked, resolvedValue);
@@ -723,6 +833,15 @@ export function createCallService(db: Db) {
           .run(turn.sessionId, turn.intent ?? 'flow', Number(!!turn.answered), nowIso(db), sttMs, logicMs, ttsMs, totalMs);
       }
     },
+    openQuestionScope(id: string, line: string, question: string) {
+      const session = loadSession(line, id);
+      if (!session?.language || session.stage !== 'questions' || !speakAllowed(session)) return;
+      const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
+      if (!link || localOpenQuestion(db, { ...link, phone: session.phone }, question)) return;
+      return link.scope;
+    },
+    languageChosen(id: string, line: string) { return Boolean(loadSession(line, id)?.language); },
+    language(id: string, line: string) { return loadSession(line, id)?.language ?? 'hi'; },
     allowProvider(id: string, line: string, text?: string) {
       const session = loadSession(line, id);
       if (!session || session.line !== line || Date.now() - session.touched >= expiry) return false;
