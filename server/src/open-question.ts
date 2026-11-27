@@ -30,6 +30,29 @@ function topicFor(part: string): Topic | undefined {
   if (topicNames.has(intent)) return intent as Topic;
 }
 
+export function requestedBriefFacts(question: string) {
+  const kinds = new Set<'next_date' | 'direction' | 'document' | 'attendance'>();
+  const parts = questionParts(question);
+  let summary = false;
+  for (const part of parts) {
+    const intent = detectIntent(part);
+    if (intent === 'summary') {
+      summary = true;
+      kinds.add('direction');
+      kinds.add('next_date');
+    } else if (/\b(?:documents?|paperwork|papers?)\b.{0,48}\b(?:bring|file|take|submit)\b|(?:कागज़|कागज|दस्तावेज).{0,36}(?:लाना|लाने|दाखिल)/iu.test(part) || intent === 'documents') {
+      kinds.add('document');
+    } else if (intent === 'last_order') {
+      kinds.add('direction');
+    } else if (intent === 'attendance') {
+      kinds.add('attendance');
+    } else if (topicFor(part) === 'next_date') {
+      kinds.add('next_date');
+    }
+  }
+  return summary || (parts.length > 1 && kinds.size > 1) ? [...kinds] : [];
+}
+
 function words(text: string): string[] {
   return text.normalize('NFC').toLowerCase()
     .replace(/\b(?:lawyer|lawyers|advocate|advocates|attorney|attorneys)\b/giu, 'counsel')

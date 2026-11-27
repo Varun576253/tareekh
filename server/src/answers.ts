@@ -121,11 +121,11 @@ function sourceFromFact(fact: FactRow): Source {
 export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date') {
   const now = nowIso(db);
   const next = getVerifiedNextDate(db, caseId, now);
-  const evidence: { text: string; source: Source }[] = [];
+  const evidence: { kind: FactKind; text: string; source: Source }[] = [];
   if (next.ok) {
     const text = 'Verified next hearing date: ' + next.date + ' (' + describeDate(next.date).latin + ').';
     evidence.push({
-      text,
+      kind: 'next_date', text,
       source: scope === 'next_date' ? { ...next.source, text, supportingText: undefined } : next.source,
     });
   }
@@ -137,13 +137,27 @@ export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date'
   for (const kind of ['direction', 'document', 'attendance'] as const) {
     const facts = readFacts(db, caseId, kind, latest.id);
     if (validateFacts(facts, caseId, now)) continue;
+    if (kind !== 'direction') {
+      const noDirection = facts.filter((fact) => valueOf(fact).none === true);
+      if (noDirection.length) {
+        if (noDirection.length === facts.length && noDirection.every((fact) => fact.party_role === null)) {
+          const text = kind === 'document'
+            ? 'The reviewed order does not specify any documents to bring or file.'
+            : 'The reviewed order does not specify a personal appearance requirement.';
+          const source = sourceFromFact(noDirection[0]);
+          evidence.push({ kind, text, source: { ...source, supportingText: undefined } });
+          if (evidence.length >= 12) return evidence;
+        }
+        continue;
+      }
+    }
     for (const fact of facts) {
       if (valueOf(fact).none === true) continue;
       const excerpt = fact.supporting_text?.trim();
       if (!excerpt || !fact.source_text!.includes(excerpt) || evidence.some((item) => item.text === excerpt)) continue;
       // A disputed listing must not reach the model through another fact's excerpt.
       if (!next.ok && /[0-9०-९]{1,4}[./-][0-9०-९]{1,2}[./-][0-9०-९]{2,4}|(?:list on|put up on|अगली\s+तारीख)/iu.test(excerpt)) continue;
-      evidence.push({ text: excerpt.slice(0, 1300), source: sourceFromFact(fact) });
+      evidence.push({ kind, text: excerpt.slice(0, 1300), source: sourceFromFact(fact) });
       if (evidence.length >= 12) return evidence;
     }
   }

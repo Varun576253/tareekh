@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { caseEvidence, buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
+import { caseEvidence, buildAnswer, buildCourtInfoAnswer, buildDirectionAnswers, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
 import { describeDate, indiaDate } from './dates.js';
 import { nowIso, verifyPin } from './db.js';
@@ -8,7 +8,7 @@ import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
-import { canRouteOpenQuestion, localOpenQuestion, type Topic } from './open-question.js';
+import { canRouteOpenQuestion, localOpenQuestion, requestedBriefFacts, type Topic } from './open-question.js';
 import { generateCaseReply, groqConfigured } from './groq.js';
 import { legalAidDestination } from './telephony.js';
 
@@ -632,7 +632,17 @@ export function createCallService(db: Db) {
     if (JSON.stringify(caseEvidence(db, live.caseId, live.scope)) !== snapshot) {
       return logged(session, 'record_question', reply(session, noCaseAnswer, { answered: false }));
     }
-    if (answer.status !== 'answered') {
+    const generated = answer.status === 'answered' ? answer : undefined;
+    const missing = requestedBriefFacts(question).filter((kind) =>
+      (live.scope === 'full' || kind === 'next_date') && !generated?.covered.includes(kind));
+    const options = { caseId: live.caseId, role: live.role, scope: live.scope, phone: session.phone };
+    const additions = missing.flatMap((kind) => {
+      if (kind === 'direction') return buildDirectionAnswers(db, live.caseId, live.role);
+      const intent = kind === 'document' ? 'documents' : kind;
+      const fact = buildShortAnswer(db, { ...options, intent });
+      return fact.answered ? [fact] : [];
+    });
+    if (!generated && !additions.length) {
       if (answer.status === 'unsupported') session.lastFailure = 'missing';
       const prompt = answer.status === 'unsupported' ? noCaseAnswer : {
         text: 'अभी आपके सवाल का जवाब नहीं दे पा रही हूँ। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
@@ -641,9 +651,16 @@ export function createCallService(db: Db) {
       };
       return logged(session, 'record_question', reply(session, prompt, { answered: false }));
     }
-    const prompt = { text: answer.text, gloss: answer.text, english: answer.text };
-    generatedTurns.set(session, { question, evidence: snapshot, prompt, source: answer.source });
-    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: answer.source }));
+    const source = generated?.source ?? additions.find((fact) => fact.source)?.source;
+    const spoken = generated ? [generated.text] : [];
+    const prompt = {
+      text: [...spoken, ...additions.map((fact) => fact.text)].join(' '),
+      gloss: [...spoken, ...additions.map((fact) => fact.gloss)].join(' '),
+      english: [...spoken, ...additions.map((fact) => fact.english)].join(' '),
+    };
+    session.usedFallback = additions.length > 0;
+    generatedTurns.set(session, { question, evidence: snapshot, prompt, source });
+    return logged(session, 'record_question', reply(session, prompt, { answered: true, source }));
   }
 
   function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {

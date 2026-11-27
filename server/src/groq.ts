@@ -2,7 +2,7 @@ import type { caseEvidence, Source } from './answers.js';
 import { latinDigits } from './dates.js';
 
 type Evidence = ReturnType<typeof caseEvidence>;
-type Generated = { status: 'answered'; text: string; source: Source } | { status: 'unsupported' | 'unavailable' };
+type Generated = { status: 'answered'; text: string; source: Source; covered: Evidence[number]['kind'][] } | { status: 'unsupported' | 'unavailable' };
 
 function preservesParties(text: string, quote: string) {
   const parties = [
@@ -23,7 +23,7 @@ export async function generateCaseReply(options: {
   if (!options.evidence.length) return { status: 'unsupported' };
   const key = process.env.GROQ_API_KEY?.trim();
   if (!key) return { status: 'unavailable' };
-  const evidence = options.evidence.map(({ text }, index) => ({ id: String(index + 1), text }));
+  const evidence = options.evidence.map(({ text, kind }, index) => ({ id: String(index + 1), text, kind }));
   try {
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
@@ -61,8 +61,9 @@ export async function generateCaseReply(options: {
             'Output up to three short spoken parts, each with one fact supported by an exact continuous quote from its cited excerpt.',
             'Preserve party identity exactly. Defendant means प्रतिवादी. Plaintiff means वादी. Counsel means वकील. Do not reverse the parties.',
             'Keep digits as shown in the cited quote. Use only the excerpt labeled Verified next hearing date to state the next hearing.',
+            'If an order does not specify documents or attendance, say the order does not specify. Never say the caller is exempt.',
             'Do not infer facts, reasons, instructions, or an outcome. No legal advice. Use an empty parts array if there is no direct answer.',
-            'If only part of a compound question is supported, answer that part and mention that the record only confirms that part.',
+            'For several requests, answer every supported request separately. Omit unsupported parts. Never return an empty array when any request can be answered from the excerpts.',
           ].join(' ') },
           { role: 'user', content: JSON.stringify({ evidence, previousQuestion: options.previousQuestion, question: options.question }) },
         ],
@@ -73,9 +74,9 @@ export async function generateCaseReply(options: {
     const output = JSON.parse(data.choices?.[0]?.message?.content ?? '{}') as { parts?: unknown } | null;
     if (!Array.isArray(output?.parts) || output.parts.length > 3) return { status: 'unavailable' };
     if (!output.parts.length) return { status: 'unsupported' };
-    const parts: { text: string; source: Source }[] = [];
+    const parts: { text: string; source: Source; kind: Evidence[number]['kind'] }[] = [];
     for (const part of output.parts) {
-      if (typeof part?.text !== 'string' || typeof part.quote !== 'string') return { status: 'unavailable' };
+      if (typeof part?.text !== 'string' || typeof part.quote !== 'string') continue;
       const index = evidence.findIndex(({ id }) => id === part.sourceId);
       const text = part.text.trim();
       const quote = part.quote.trim();
@@ -83,11 +84,12 @@ export async function generateCaseReply(options: {
       if (index < 0 || quote.length < 4 || !evidence[index].text.includes(quote) || !text || text.length > 260
         || !preservesParties(text, quote)
         || (options.language === 'hi' ? !/[\u0900-\u097f]/u.test(text) : /[\u0900-\u097f]/u.test(text))
-        || latinDigits(text).match(/\d+/gu)?.some((number) => !numbers.has(number))) return { status: 'unsupported' };
+        || latinDigits(text).match(/\d+/gu)?.some((number) => !numbers.has(number))) continue;
       const source = options.evidence[index].source;
-      parts.push({ text, source: { ...source, supportingText: source.text.includes(quote) ? quote : source.supportingText } });
+      parts.push({ text, kind: evidence[index].kind, source: { ...source, supportingText: source.text.includes(quote) ? quote : source.supportingText } });
     }
-    return { status: 'answered', text: parts.map(({ text }) => text).join(' '), source: parts[0].source };
+    if (!parts.length) return { status: 'unsupported' };
+    return { status: 'answered', text: parts.map(({ text }) => text).join(' '), source: parts[0].source, covered: parts.map(({ kind }) => kind) };
   } catch {
     return { status: 'unavailable' };
   }

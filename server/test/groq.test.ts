@@ -82,3 +82,36 @@ it('keeps conflicting dates and unauthorised details out of Groq evidence', () =
     db.close();
   }
 });
+
+it('answers the screenshot’s case brief even when Groq misses all or part of it', async () => {
+  vi.stubEnv('GROQ_API_KEY', 'test-credential');
+  const db = openDatabase(':memory:');
+  try {
+    seedDatabase(db);
+    const calls = createCallService(db);
+    const { sessionId } = calls.start('brief', { chooseLanguage: true });
+    for (const key of ['1234', '2', '2']) calls.input('brief', sessionId, 'key', key);
+    const question = 'Okay, give give me the detailed summary of my case and also when is my next hearing and what all documents do I need to bring before coming to the next hearing.';
+    const modelResponse = (parts: object[]) => Response.json({ choices: [{ message: { content: JSON.stringify({ parts }) } }] });
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(modelResponse([]))
+      .mockResolvedValueOnce(modelResponse([
+        { text: 'The court partly recorded testimony from PW-1.', sourceId: '2', quote: 'Evidence of PW-1 partly recorded.' },
+        { text: 'Your hearing is on 91 December.', sourceId: '1', quote: '10 December 2026' },
+      ]));
+    const empty = await calls.askCase('brief', sessionId, question, performance.now());
+    expect(empty).toMatchObject({ answered: true, caseLabel: 'OS 508/2022' });
+    expect(empty?.text).toMatch(/Evidence of PW-1 partly recorded/);
+    expect(empty?.text).toMatch(/10 December 2026/);
+    expect(empty?.text).toMatch(/does not specify any documents/);
+    const submitted = JSON.parse(String(request.mock.calls[0][1]?.body));
+    expect(submitted.messages[1].content).toContain('The reviewed order does not specify any documents to bring or file.');
+    const partial = await calls.askCase('brief', sessionId, question, performance.now());
+    expect(partial?.text).toContain('The court partly recorded testimony from PW-1.');
+    expect(partial?.text).toContain('10 December 2026');
+    expect(partial?.text).toContain('does not specify any documents');
+    expect(partial?.text).not.toContain('91 December');
+  } finally {
+    db.close();
+  }
+});
