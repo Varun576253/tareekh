@@ -29,3 +29,17 @@ Example row shape with synthetic values:
 Use the four-digit reference PIN string as `expected` for PIN trials. The grader applies Tareekh's deterministic intent and PIN parsers to the hypothesis. The reported word-error rate is substitutions, deletions and insertions divided by reference words, so it can exceed 100%. Report utterance counts, intent and PIN accuracy, word-error rates and median turn latency for each recognizer. The targets are at least 90% intent accuracy and median latency below 2.5 seconds.
 
 Separately, ask five listeners to repeat the date after hearing it once on a real phone. Use the [five-user test sheet](user-test-sheet.md) for the date-and-document task.
+
+
+## Synthetic Sarvam integration check
+
+On 27 November 2026, Bulbul generated four 8 kHz mono WAV samples. The local, authenticated speech endpoint sent those clips to Saaras and fed the transcripts through the call service. All four produced the expected intent after the Awadhi spelling fix. The optional Sarvam classifier also resolved one separate, unrecognized phrasing to the verified hearing date.
+
+| Synthetic prompt | Expected and observed intent | Bulbul request | Saaras endpoint |
+| --- | --- | ---: | ---: |
+| अगली तारीख कब है? | Next date | 697 ms | 352 ms |
+| हमका कब जाय का है? | Next date | 508 ms | 238 ms |
+| कौन से कागज़ लाने हैं? | Documents | 463 ms | 203 ms |
+| मुझे कुछ समझ नहीं आया। | Slow repeat | 533 ms | 232 ms |
+
+These times measure individual requests using synthetic audio. Real callers, the carrier's recognizer and complete turn latency still need the benchmark above.

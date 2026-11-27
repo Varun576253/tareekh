@@ -11,7 +11,7 @@ const utterances: Record<Intent, string[]> = {
     'अगली पेशी बताइए', 'अगली सुनवाई', 'तारीख़ कब है', 'court ki date',
     'jaana kab hai', 'tareekh', 'suniwai kab hai', 'next तारीख', 'Court कब जाना है?',
     'तारीख बताओ', 'तारीख़ क्या है', 'tareekh batao', 'date kya hai', 'hearing date',
-    'तालीख कब बा', 'peshi kab ba', 'hamka kab jaay ka hai', 'kachahri kab jaana hai',
+    'तालीख कब बा', 'peshi kab ba', 'hamka kab jaay ka hai', 'हमका कब जाए का है?', 'kachahri kab jaana hai',
   ],
   last_order: [
     'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',

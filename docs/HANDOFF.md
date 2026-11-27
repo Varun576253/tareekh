@@ -11,7 +11,7 @@ Use the exact Hindi lines and shot order in [DEMO_SCRIPT.md](DEMO_SCRIPT.md). Th
 
 ## Evidence and open checks
 
-- The automated suite passed 235 tests. [The grounding report](eval-results.md) records zero critical errors across 30 synthetic pairs.
+- The automated suite passed 236 tests. [The grounding report](eval-results.md) records zero critical errors across 30 synthetic pairs.
 - Fresh-copy Compose passed with no `.env` at port 8080. Headless Edge completed the typed and keypad call, order review, date change, reminder authentication and callback. [Screenshots](screenshots/) show the simulator, source panel, reminder reschedule and volunteer desk.
 - Headless Chrome received the synthetic Hindi WAV but yielded no recognition transcript. The full speech UI and server path passed with injected Hindi interim and final recognition events. Rehearse live microphone input and Hindi playback on the recording device.
 - [The 12-slide PDF](../deck/pitch.pdf) and [editable deck](../deck/deck.html) include actual simulator and reminder evidence. The measurement slide reports automated grounding and describes the listener check.

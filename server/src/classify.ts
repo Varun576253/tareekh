@@ -29,7 +29,7 @@ export async function classifyUnknownIntent(utterance: string): Promise<Classifi
         const data = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
         const parsed = JSON.parse(raw) as { intent?: string; confidence?: number };
-        if (parsed.intent && ALLOWED.includes(parsed.intent as Intent) && typeof parsed.confidence === 'number' && parsed.confidence >= 0.75) {
+        if (parsed.intent && ALLOWED.includes(parsed.intent as Intent) && typeof parsed.confidence === 'number' && parsed.confidence >= 0.75 && parsed.confidence <= 1) {
           return { intent: parsed.intent as Intent, confidence: parsed.confidence, provider: 'gemini' };
         }
       }
@@ -43,8 +43,10 @@ export async function classifyUnknownIntent(utterance: string): Promise<Classifi
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'api-subscription-key': sarvamKey },
         body: JSON.stringify({
-          model: 'sarvam-m',
+          model: 'sarvam-105b',
           temperature: 0,
+          max_tokens: 90,
+          response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: `Classify the user intent strictly as JSON {"intent": one of ${JSON.stringify([...ALLOWED, 'unknown'])}, "confidence": 0..1}. Never answer facts.` },
             { role: 'user', content: clean },
@@ -55,9 +57,8 @@ export async function classifyUnknownIntent(utterance: string): Promise<Classifi
       if (res.ok) {
         const data = await res.json() as { choices?: { message?: { content?: string } }[] };
         const raw = data.choices?.[0]?.message?.content ?? '';
-        const match = raw.match(/\{[\s\S]*\}/);
-        const parsed = match ? JSON.parse(match[0]) as { intent?: string; confidence?: number } : {};
-        if (parsed.intent && ALLOWED.includes(parsed.intent as Intent) && typeof parsed.confidence === 'number' && parsed.confidence >= 0.75) {
+        const parsed = JSON.parse(raw) as { intent?: string; confidence?: number };
+        if (parsed.intent && ALLOWED.includes(parsed.intent as Intent) && typeof parsed.confidence === 'number' && parsed.confidence >= 0.75 && parsed.confidence <= 1) {
           return { intent: parsed.intent as Intent, confidence: parsed.confidence, provider: 'sarvam' };
         }
       }
