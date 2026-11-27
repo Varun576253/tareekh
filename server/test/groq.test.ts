@@ -23,16 +23,16 @@ it('routes free-form case questions through Groq only after PIN and case selecti
   await new Promise<void>((resolve) => server.once('listening', resolve));
   const url = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
   const nativeFetch = globalThis.fetch;
-  const requests: { evidence: { id: string; text: string }[]; question: string; previousQuestion?: string }[] = [];
+  const requests: { evidence: { id: string; text: string }[]; question: string; history: { question: string }[] }[] = [];
   const parts = [
-    [{ text: "The defendant's lawyer was absent.", sourceId: '2', quote: "Defendant's counsel absent." }],
-    [{ text: "The defendant's lawyer was absent.", sourceId: '2', quote: "Defendant's counsel absent." }],
-    [{ text: 'The plaintiff was absent.', sourceId: '2', quote: "Defendant's counsel absent." }],
+    [{ text: "The defendant's lawyer was absent.", sourceId: '3' }],
+    [{ text: "The defendant's lawyer was absent.", sourceId: '3' }],
+    [{ text: 'The plaintiff was absent.', sourceId: '3' }],
   ];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
     const body = JSON.parse(String(init?.body));
     requests.push(JSON.parse(body.messages[1].content));
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ parts: parts.shift() ?? [] }) } }] });
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ parts: parts.shift() ?? [], incomplete: false }) } }] });
   });
   const post = async (path: string, body: object) => {
     const response = await nativeFetch(url + path, {
@@ -56,10 +56,10 @@ it('routes free-form case questions through Groq only after PIN and case selecti
     });
     expect(requests[0].evidence.map(({ text }) => text).join(' ')).not.toContain('Both parties present through counsel');
     expect(await input('speech', 'Can you clarify who that was?')).toMatchObject({ answered: true });
-    expect(requests[1].previousQuestion).toBe(question);
+    expect(requests[1].history[0].question).toBe(question);
     expect(await input('key', '9')).toMatchObject({ answered: true, intent: 'repeat' });
     expect(await input('text', 'Did the plaintiff appear?')).toMatchObject({ answered: false });
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(4);
     const stored = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(sessionId);
     expect(JSON.stringify(stored)).not.toContain(question);
   } finally {
@@ -74,43 +74,68 @@ it('keeps conflicting dates and unauthorised details out of Groq evidence', () =
     seedDatabase(db);
     const dateOnly = caseEvidence(db, 1, 'next_date');
     expect(dateOnly).toHaveLength(1);
-    expect(dateOnly[0].source.text).toMatch(/^Verified next hearing date/);
-    expect(dateOnly[0].source.supportingText).toBeUndefined();
+    expect(dateOnly[0].source?.text).toMatch(/^Verified next hearing date/);
+    expect(dateOnly[0].source?.supportingText).toBeUndefined();
     expect(caseEvidence(db, 5, 'full').some(({ text }) => text.includes('Verified next hearing date'))).toBe(false);
-    expect(caseEvidence(db, 7, 'full')).toEqual([]);
+    expect(caseEvidence(db, 7, 'full').map(({ kind }) => kind)).toEqual(['case_register']);
   } finally {
     db.close();
   }
 });
 
-it('answers the screenshot’s case brief even when Groq misses all or part of it', async () => {
+it('searches older reviewed orders and retries an empty response with the second model', async () => {
   vi.stubEnv('GROQ_API_KEY', 'test-credential');
   const db = openDatabase(':memory:');
   try {
     seedDatabase(db);
+    db.prepare("INSERT INTO orders (case_id, order_date, raw_text, verified, reviewer, verified_at, review_expires_at) VALUES (3, '2026-11-19', 'The clerk retained the sealed site map.', 1, 'Volunteer', '2026-11-26T07:30:00.000Z', '2026-12-16T18:30:00.000Z')").run();
+    db.prepare("INSERT INTO orders (case_id, order_date, raw_text) VALUES (3, '2026-11-18', 'Draft-only sensitive phrase.')").run();
     const calls = createCallService(db);
     const { sessionId } = calls.start('brief', { chooseLanguage: true });
     for (const key of ['1234', '2', '2']) calls.input('brief', sessionId, 'key', key);
-    const question = 'Okay, give give me the detailed summary of my case and also when is my next hearing and what all documents do I need to bring before coming to the next hearing.';
-    const modelResponse = (parts: object[]) => Response.json({ choices: [{ message: { content: JSON.stringify({ parts }) } }] });
-    const request = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(modelResponse([]))
-      .mockResolvedValueOnce(modelResponse([
-        { text: 'The court partly recorded testimony from PW-1.', sourceId: '2', quote: 'Evidence of PW-1 partly recorded.' },
-        { text: 'Your hearing is on 91 December.', sourceId: '1', quote: '10 December 2026' },
-      ]));
-    const empty = await calls.askCase('brief', sessionId, question, performance.now());
-    expect(empty).toMatchObject({ answered: true, caseLabel: 'OS 508/2022' });
-    expect(empty?.text).toMatch(/Evidence of PW-1 partly recorded/);
-    expect(empty?.text).toMatch(/10 December 2026/);
-    expect(empty?.text).toMatch(/does not specify any documents/);
-    const submitted = JSON.parse(String(request.mock.calls[0][1]?.body));
-    expect(submitted.messages[1].content).toContain('The reviewed order does not specify any documents to bring or file.');
-    const partial = await calls.askCase('brief', sessionId, question, performance.now());
-    expect(partial?.text).toContain('The court partly recorded testimony from PW-1.');
-    expect(partial?.text).toContain('10 December 2026');
-    expect(partial?.text).toContain('does not specify any documents');
-    expect(partial?.text).not.toContain('91 December');
+
+    const models: string[] = [];
+    let answerAvailable = true;
+    const model = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = JSON.parse(String(init?.body));
+      models.push(body.model);
+      const { evidence } = JSON.parse(body.messages[1].content) as { evidence: { id: string; text: string }[] };
+      const passage = evidence.find(({ text }) => text.includes('sealed site map'));
+      expect(passage).toBeDefined();
+      expect(evidence.some(({ text }) => text.includes('Draft-only sensitive phrase'))).toBe(false);
+      const parts = body.model === 'openai/gpt-oss-20b' && answerAvailable && passage
+        ? [{ text: 'The clerk kept the sealed site map.', sourceId: passage.id }] : [];
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ parts, incomplete: parts.length === 0 }) } }] });
+    });
+    const reply = await calls.askCase('brief', sessionId, 'Who kept the site map after court?', performance.now());
+    expect(models).toEqual(['qwen/qwen3.8-27b', 'openai/gpt-oss-20b']);
+    expect(reply).toMatchObject({
+      answered: true, caseLabel: 'OS 508/2022', text: 'The clerk kept the sealed site map.',
+      source: { date: '2026-11-19', supportingText: 'The clerk retained the sealed site map.' },
+    });
+    answerAvailable = false;
+    const missing = await calls.askCase('brief', sessionId, 'What was the price of the map?', performance.now());
+    expect(missing).toMatchObject({ answered: false, text: expect.stringContaining('could not find') });
+    model.mockImplementation(async (_input, init) => {
+      const { evidence } = JSON.parse(JSON.parse(String(init?.body)).messages[1].content) as { evidence: { id: string; text: string }[] };
+      const abbreviation = evidence.find(({ text }) => text === 'Fixed for PE.');
+      const parts = [{ text: 'The court scheduled a preliminary examination.', sourceId: abbreviation?.id }];
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ parts, incomplete: false }) } }] });
+    });
+    const unverified = await calls.askCase('brief', sessionId, 'What is the purpose of the next hearing?', performance.now());
+    expect(unverified).toMatchObject({ answered: false, text: expect.stringContaining('could not verify') });
+    model.mockImplementation(async (_input, init) => {
+      const { evidence } = JSON.parse(JSON.parse(String(init?.body)).messages[1].content) as { evidence: { id: string; text: string }[] };
+      const passage = evidence.find(({ text }) => text === 'Fixed for PE.');
+      return Response.json({ choices: [{ message: { content: JSON.stringify({
+        incomplete: false, parts: [{ text: 'The court scheduled a preliminary examination (PE).', sourceId: passage?.id }],
+      }) } }] });
+    });
+    const shorthanded = await calls.askCase('brief', sessionId, 'What stage did the court list for?', performance.now());
+    expect(shorthanded).toMatchObject({ answered: true, text: 'Fixed for PE.' });
+    model.mockImplementation(async () => new Response(null, { status: 429 }));
+    const unavailable = await calls.askCase('brief', sessionId, 'Who kept the map?', performance.now());
+    expect(unavailable).toMatchObject({ answered: false, text: expect.stringContaining('temporarily unavailable') });
   } finally {
     db.close();
   }

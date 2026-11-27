@@ -118,10 +118,20 @@ function sourceFromFact(fact: FactRow): Source {
   };
 }
 
+export type CasePassage = { kind: FactKind | 'order_record' | 'record_metadata' | 'case_register'; text: string; source?: Source; current?: boolean };
+
+const listingText = /\b(?:list(?:ed)?\s+(?:on|for)|put up on|adjourned to|next\s+(?:hearing|date)|(?:hearing|listed)\s+scheduled|fixed for\s+\d)|अगली\s+(?:तारीख|सुनवाई)|दिनांक.{0,32}(?:पेश|नियत)/iu;
+
+function recordPassages(text: string) {
+  return text.split(/(?<=[.?!।])\s+|\r?\n/gu).flatMap((line) =>
+    line.trim().match(/\S.{0,749}(?=\s|$)|\S{1,750}/gu) ?? [],
+  );
+}
+
 export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date') {
   const now = nowIso(db);
   const next = getVerifiedNextDate(db, caseId, now);
-  const evidence: { kind: FactKind; text: string; source: Source }[] = [];
+  const evidence: CasePassage[] = [];
   if (next.ok) {
     const text = 'Verified next hearing date: ' + next.date + ' (' + describeDate(next.date).latin + ').';
     evidence.push({
@@ -130,6 +140,19 @@ export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date'
     });
   }
   if (scope === 'next_date') return evidence;
+
+  const register = db.prepare('SELECT case_no, cnr, court FROM cases WHERE id = ?').get(caseId) as { case_no: string; cnr: string | null; court: string } | undefined;
+  if (register) {
+    evidence.push({ kind: 'case_register', text: 'Case number: ' + register.case_no + '. Court: ' + register.court
+      + (register.cnr ? '. Case reference (CNR): ' + register.cnr : '') + '.' });
+  }
+  if (next.ok && next.source.kind === 'metadata') {
+    for (const text of recordPassages(next.source.text)) {
+      if (!listingText.test(text)) evidence.push({
+        kind: 'record_metadata', text, source: { ...next.source, supportingText: text }, current: true,
+      });
+    }
+  }
 
   const latest = db.prepare('SELECT id FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
     .get(caseId) as { id: number } | undefined;
@@ -146,7 +169,6 @@ export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date'
             : 'The reviewed order does not specify a personal appearance requirement.';
           const source = sourceFromFact(noDirection[0]);
           evidence.push({ kind, text, source: { ...source, supportingText: undefined } });
-          if (evidence.length >= 12) return evidence;
         }
         continue;
       }
@@ -155,10 +177,29 @@ export function caseEvidence(db: Db, caseId: number, scope: 'full' | 'next_date'
       if (valueOf(fact).none === true) continue;
       const excerpt = fact.supporting_text?.trim();
       if (!excerpt || !fact.source_text!.includes(excerpt) || evidence.some((item) => item.text === excerpt)) continue;
-      // A disputed listing must not reach the model through another fact's excerpt.
-      if (!next.ok && /[0-9०-९]{1,4}[./-][0-9०-९]{1,2}[./-][0-9०-९]{2,4}|(?:list on|put up on|अगली\s+तारीख)/iu.test(excerpt)) continue;
-      evidence.push({ kind, text: excerpt.slice(0, 1300), source: sourceFromFact(fact) });
-      if (evidence.length >= 12) return evidence;
+      for (const text of recordPassages(excerpt)) {
+        if (listingText.test(text)) continue;
+        evidence.push({ kind, text, source: { ...sourceFromFact(fact), supportingText: text } });
+      }
+    }
+  }
+  const records = db.prepare(
+    'SELECT id, order_date, raw_text, verified, reviewer, verified_at, review_expires_at FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC',
+  ).all(caseId) as OrderRow[];
+  for (const record of records) {
+    if (record.verified !== 1 || !record.reviewer || record.order_date > indiaDate(now)
+      || reviewStatus(record.verified_at, record.review_expires_at, now) !== 'current') continue;
+    if (db.prepare("SELECT 1 FROM facts WHERE source_order_id = ? AND superseded_at IS NULL AND status IN ('conflict','pending')").get(record.id)) continue;
+    const source: Source = { kind: 'order', date: record.order_date, text: record.raw_text,
+      reviewer: record.reviewer, verifiedAt: record.verified_at!, expiresAt: record.review_expires_at! };
+    const current = record.id === latest.id;
+    const metadata = 'Court order dated ' + describeDate(record.order_date).latin + ', reviewed on ' + describeDate(indiaDate(source.verifiedAt)).latin + '.';
+    evidence.push({ kind: 'record_metadata', text: metadata, source, current });
+    for (const text of recordPassages(record.raw_text)) {
+      // Current listing instructions come exclusively from the conflict-checked date fact.
+      if (listingText.test(text)) continue;
+      if (current && evidence.some((item) => item.source?.kind === 'order' && item.source.date === source.date && item.text === text)) continue;
+      evidence.push({ kind: 'order_record', text, source: { ...source, supportingText: text }, current });
     }
   }
   return evidence;

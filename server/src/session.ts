@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { caseEvidence, buildAnswer, buildCourtInfoAnswer, buildDirectionAnswers, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
+import { caseEvidence, buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
 import { describeDate, indiaDate } from './dates.js';
 import { nowIso, verifyPin } from './db.js';
@@ -8,8 +8,8 @@ import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
-import { canRouteOpenQuestion, localOpenQuestion, requestedBriefFacts, type Topic } from './open-question.js';
-import { generateCaseReply, groqConfigured } from './groq.js';
+import { canRouteOpenQuestion, localOpenQuestion, type Topic } from './open-question.js';
+import { generateCaseReply, groqConfigured, type CaseExchange } from './groq.js';
 import { legalAidDestination } from './telephony.js';
 
 type Stage = 'language' | 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
@@ -253,7 +253,7 @@ export function createCallService(db: Db) {
   const incoming: Reminder[] = [];
   const turnLogs = new WeakMap<Turn, number>();
   const openTurns = new WeakMap<Session, { question: string; topics: Topic[] }>();
-  const generatedTurns = new WeakMap<Session, { question: string; evidence: string; prompt: Prompt; source: Turn['source'] }>();
+  const generatedTurns = new WeakMap<Session, { history: CaseExchange[]; evidence: string; prompt: Prompt; source: Turn['source'] }>();
   const revisions = new WeakMap<Session, number>();
   const expiry = 15 * 60_000;
   const pinWindow = 60_000;
@@ -598,7 +598,7 @@ export function createCallService(db: Db) {
     if (!groqConfigured() || !question || question.length > 400 || parsePin(question)
       || (confidence !== undefined && confidence < 0.55)) return;
     const intent = detectIntent(question);
-    if (!['unknown', 'next_date', 'last_order', 'documents', 'attendance', 'summary'].includes(intent)) return;
+    if (!['unknown', 'next_date', 'last_order', 'documents', 'attendance', 'summary', 'court_info'].includes(intent)) return;
     const session = loadSession(line, id);
     if (!session?.language || session.stage !== 'questions' || !speakAllowed(session)) return;
     const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
@@ -608,10 +608,8 @@ export function createCallService(db: Db) {
     const version = (revisions.get(session) ?? 0) + 1;
     revisions.set(session, version);
     const previous = generatedTurns.get(session);
-    const answer = await generateCaseReply({
-      question, language: session.language, evidence,
-      previousQuestion: previous?.evidence === snapshot ? previous.question : undefined,
-    });
+    const history = previous?.evidence === snapshot ? previous.history : [];
+    const answer = await generateCaseReply({ question, language: session.language, evidence, history });
 
     if (loadSession(line, id) !== session || session.stage !== 'questions' || revisions.get(session) !== version) {
       throw new CallError(409, 'The call moved on. Please ask your question again.');
@@ -629,38 +627,28 @@ export function createCallService(db: Db) {
     generatedTurns.delete(session);
     const live = links(session.callerId!).find((item) => item.caseId === link.caseId);
     if (!speakAllowed(session) || !live || live.scope !== link.scope || live.role !== link.role) return reply(session, prompts.restricted);
-    if (JSON.stringify(caseEvidence(db, live.caseId, live.scope)) !== snapshot) {
-      return logged(session, 'record_question', reply(session, noCaseAnswer, { answered: false }));
-    }
-    const generated = answer.status === 'answered' ? answer : undefined;
-    const missing = requestedBriefFacts(question).filter((kind) =>
-      (live.scope === 'full' || kind === 'next_date') && !generated?.covered.includes(kind));
-    const options = { caseId: live.caseId, role: live.role, scope: live.scope, phone: session.phone };
-    const additions = missing.flatMap((kind) => {
-      if (kind === 'direction') return buildDirectionAnswers(db, live.caseId, live.role);
-      const intent = kind === 'document' ? 'documents' : kind;
-      const fact = buildShortAnswer(db, { ...options, intent });
-      return fact.answered ? [fact] : [];
-    });
-    if (!generated && !additions.length) {
-      if (answer.status === 'unsupported') session.lastFailure = 'missing';
-      const prompt = answer.status === 'unsupported' ? noCaseAnswer : {
+    const changedRecord = JSON.stringify(caseEvidence(db, live.caseId, live.scope)) !== snapshot;
+    const result = changedRecord ? { status: 'unverified' as const } : answer;
+    if (result.status !== 'answered') {
+      if (result.status === 'unsupported') session.lastFailure = 'missing';
+      const prompt = result.status === 'unsupported' ? noCaseAnswer : result.status === 'unverified' ? {
+        text: 'अभी रिकॉर्ड से इस जवाब की पुष्टि नहीं हो सकी। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
+        gloss: 'Abhi record se is jawaab ki pushti nahi ho saki. Phir se poochhiye ya zero dabaaiye.',
+        english: 'I could not verify an answer from the current record. Ask again or press zero for volunteer help.',
+      } : {
         text: 'अभी आपके सवाल का जवाब नहीं दे पा रही हूँ। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
         gloss: 'Abhi aapke sawaal ka jawaab nahi de paa rahi hoon. Phir se poochhiye ya zero dabaaiye.',
-        english: 'I cannot answer right now. Please ask again or press zero for volunteer help.',
+        english: 'The answering service is temporarily unavailable. Please ask again or press zero for volunteer help.',
       };
+      if (!changedRecord && previous?.evidence === snapshot) generatedTurns.set(session, previous);
       return logged(session, 'record_question', reply(session, prompt, { answered: false }));
     }
-    const source = generated?.source ?? additions.find((fact) => fact.source)?.source;
-    const spoken = generated ? [generated.text] : [];
-    const prompt = {
-      text: [...spoken, ...additions.map((fact) => fact.text)].join(' '),
-      gloss: [...spoken, ...additions.map((fact) => fact.gloss)].join(' '),
-      english: [...spoken, ...additions.map((fact) => fact.english)].join(' '),
-    };
-    session.usedFallback = additions.length > 0;
-    generatedTurns.set(session, { question, evidence: snapshot, prompt, source });
-    return logged(session, 'record_question', reply(session, prompt, { answered: true, source }));
+    const text = result.text + (!result.partial ? '' : session.language === 'hi'
+      ? ' बाकी सवाल की पुष्टि रिकॉर्ड से नहीं हो सकी।'
+      : ' I could not verify the rest from the record.');
+    const prompt = { text, gloss: text, english: text };
+    generatedTurns.set(session, { history: [...history, { question, answer: result.text }].slice(-3), evidence: snapshot, prompt, source: result.source });
+    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: result.source }));
   }
 
   function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {
