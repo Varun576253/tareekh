@@ -1,3 +1,4 @@
+import { useAdminText } from '../i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type Status } from '../api';
 import { Icon, type IconName } from '../components/Icon';
@@ -14,14 +15,17 @@ const sections = [
 type Section = typeof sections[number][0];
 
 export function Admin({ status }: { status: Status | null }) {
+  const t = useAdminText();
   const [token, setToken] = useState(() => sessionStorage.getItem('tareekh-admin') ?? '');
   const [data, setData] = useState<AdminData | null>(null);
   const [section, setSection] = useState<Section>('overview');
   const [notice, setNotice] = useState<{ type: 'error' | 'success'; message: string }>();
+  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
 
   function logout() {
+    setConfirmReset(false);
     setToken('');
     setData(null);
     setSection('overview');
@@ -29,7 +33,7 @@ export function Admin({ status }: { status: Status | null }) {
   }
 
   function fail(error: unknown) {
-    setNotice({ type: 'error', message: error instanceof Error ? error.message : 'The volunteer service could not be reached.' });
+    setNotice({ type: 'error', message: error instanceof Error ? error.message : t("The volunteer service could not be reached.") });
     if (error instanceof ApiError && error.status === 401) logout();
   }
 
@@ -74,7 +78,7 @@ export function Admin({ status }: { status: Status | null }) {
         setData(await api<AdminData>('/admin', {}, token));
         setNotice({ type: 'success', message: typeof success === 'function' ? success(result) : success });
       } catch {
-        setNotice({ type: 'error', message: 'The change was saved, but the view could not refresh. Reload the page for the latest records.' });
+        setNotice({ type: 'error', message: t("The change was saved, but the view could not refresh. Reload the page for the latest records.") });
       }
       return true;
     } catch (error) {
@@ -92,63 +96,71 @@ export function Admin({ status }: { status: Status | null }) {
 
   if (!token) return <main className="site-shell admin-login" id="main-content">
     <section className="card admin-card login-card">
-      <span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />Synthetic demo data</span>
+      <span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />{t("Synthetic demo data")}</span>
       <span className="heading-icon"><Icon name="lock" size={25} /></span>
-      <h1>Volunteer desk</h1>
-      <p>Sign in to review case sources, manage enrolments and respond to callback requests.</p>
+      <h1>{t("Volunteer desk")}</h1>
+      <p>{t("Sign in to review case sources, manage enrolments and respond to callback requests.")}</p>
       {alert}
       <form className="admin-form" onSubmit={(event) => void signIn(event)}>
-        <label>Volunteer password<input required type="password" name="password" maxLength={256} autoComplete="current-password" data-testid="admin-password" /></label>
-        <button type="submit" className="button primary-button" disabled={busy} data-testid="admin-login">{busy ? 'Signing in…' : 'Sign in'}</button>
+        <label>{t("Volunteer password")}<input required type="password" name="password" maxLength={256} autoComplete="current-password" data-testid="admin-password" /></label>
+        <button type="submit" className="button primary-button" disabled={busy} data-testid="admin-login">{busy ? t("Signing in…") : t("Sign in")}</button>
       </form>
-      <div className="login-hint">Demo password <code>tareekh-demo</code></div>
+      {status?.usingDefaultPassword && <div className="login-hint">{t("Demo password")} <code>tareekh-demo</code></div>}
     </section>
   </main>;
 
   return <main className="site-shell admin-shell" id="main-content">
     <header className="admin-intro">
-      <div><span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />Synthetic demo data</span><h1>Volunteer desk</h1><p>Review court records and manage consented follow-ups.</p></div>
-      <button type="button" className="button light-button" disabled={busy} data-testid="admin-logout" onClick={() => { logout(); setNotice(undefined); }}>Sign out</button>
+      <div><span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />{t("Synthetic demo data")}</span><h1>{t("Volunteer desk")}</h1><p>{t("Review court records and manage consented follow-ups.")}</p></div>
+      <button type="button" className="button light-button" disabled={busy} data-testid="admin-logout" onClick={() => { logout(); setNotice(undefined); }}>{t("Sign out")}</button>
     </header>
     {alert}
     {data ? <div className="admin-layout">
-      <nav className="admin-nav" aria-label="Volunteer sections">
+      <nav className="admin-nav" aria-label={t("Volunteer sections")}>
         {sections.map(([id, label, icon]) => <button className={id === section ? 'current' : ''} type="button" key={id} aria-current={id === section ? 'page' : undefined}
-          data-testid={`admin-nav-${id}`} onClick={() => { setSection(id); setNotice(undefined); }}><Icon name={icon} size={18} />{label}</button>)}
-        <div className="admin-nav-status"><Icon name="signal" size={17} /><span>Telephony</span><StatusBadge status={data.telephony.status} /></div>
+          data-testid={`admin-nav-${id}`} onClick={() => { setSection(id); setNotice(undefined); }}><Icon name={icon} size={18} />{t(label)}</button>)}
+        <div className="admin-nav-status"><Icon name="signal" size={17} /><span>{t("Telephony")}</span><StatusBadge status={data.telephony.status} /></div>
       </nav>
       <div className="admin-content" key={section}>
         {section === 'overview' && <div className="admin-stack">
-          <section className="admin-overview" aria-label="Volunteer desk summary">
+          <section className="admin-overview" aria-label={t("Volunteer desk summary")}>
             {[
-              { label: 'Synthetic cases', value: data.cases.length, icon: 'document' as const, id: 'cases' as const },
-              { label: 'Pending reminders', value: data.reminders.filter((row) => row.status === 'scheduled').length, icon: 'calendar' as const, id: 'reminders' as const },
-              { label: 'Open callbacks', value: data.callbacks.filter((row) => row.status === 'open').length, icon: 'phone' as const, id: 'callbacks' as const },
+              { label: t("Synthetic cases"), value: data.cases.length, icon: 'document' as const, id: 'cases' as const },
+              { label: t("Pending reminders"), value: data.reminders.filter((row) => row.status === 'scheduled').length, icon: 'calendar' as const, id: 'reminders' as const },
+              { label: t("Open callbacks"), value: data.callbacks.filter((row) => row.status === 'open').length, icon: 'phone' as const, id: 'callbacks' as const },
             ].map(({ label, value, icon, id }) => <button className="card metric-card" type="button" key={id} onClick={() => setSection(id)}>
               <span className="heading-icon"><Icon name={icon} size={20} /></span><strong>{value}</strong><span>{label}</span>
             </button>)}
           </section>
-          <TestClock clock={data.clock} mutate={mutate} busy={busy} />
+          {!data.realClock && <TestClock clock={data.clock} mutate={mutate} busy={busy} />}
+          {data.canReset && <div className="inline-actions">
+            {confirmReset ? <>
+              <span>{t("Restore sample records and clear desk changes?")}</span>
+              <button className="button danger-button" type="button" disabled={busy}
+                onClick={() => void mutate('/reset', 'POST', {}, t("Sample records restored.")).then((saved) => { if (saved) setConfirmReset(false); })}>{t("Restore sample records")}</button>
+              <button className="button light-button" type="button" onClick={() => setConfirmReset(false)}>{t("Cancel")}</button>
+            </> : <button className="button light-button" type="button" onClick={() => setConfirmReset(true)}>{t("Reset demo")}</button>}
+          </div>}
           {data.metrics && <section className="card admin-card" aria-labelledby="metrics-heading">
-            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="waveform" /></span><div><h2 id="metrics-heading">Call activity & grounding</h2><p>Anonymised pilot metrics logged without storing PINs, audio, or utterance text.</p></div></div>
+            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="waveform" /></span><div><h2 id="metrics-heading">{t("Call activity & grounding")}</h2><p>{t("Anonymised pilot metrics logged without storing PINs, audio, or utterance text.")}</p></div></div>
             <div className="metrics-row">
-              <div><strong>{data.metrics.totalTurns}</strong><span>Call turns ({data.metrics.totalSessions ?? 0} calls)</span></div>
-              <div><strong>{data.metrics.totalTurns ? `${Math.round((data.metrics.answeredTurns / data.metrics.totalTurns) * 100)}%` : '—'}</strong><span>Verified answer rate</span></div>
-              <div><strong>{data.metrics.callbacksPer10Calls ?? 0}</strong><span>Callbacks / 10 calls</span></div>
-              <div><strong>{data.metrics.repeatRate == null ? '—' : `${data.metrics.repeatRate}%`}</strong><span>Repeat or slower rate</span></div>
-              <div><strong>{data.metrics.medianLatencyMs == null ? '—' : `${data.metrics.medianLatencyMs} ms`}</strong><span>Median server response</span></div>
-              <div><strong>{data.metrics.reminderDeliveryRate == null ? '—' : `${data.metrics.reminderDeliveryRate}%`}</strong><span>Carrier connection rate</span></div>
+              <div><strong>{data.metrics.totalTurns}</strong><span>{t("Call turns")} ({data.metrics.totalSessions ?? 0} {t("calls")})</span></div>
+              <div><strong>{data.metrics.totalTurns ? `${Math.round((data.metrics.answeredTurns / data.metrics.totalTurns) * 100)}%` : '—'}</strong><span>{t("Verified answer rate")}</span></div>
+              <div><strong>{data.metrics.callbacksPer10Calls ?? 0}</strong><span>{t("Callbacks / 10 calls")}</span></div>
+              <div><strong>{data.metrics.repeatRate == null ? '—' : `${data.metrics.repeatRate}%`}</strong><span>{t("Repeat or slower rate")}</span></div>
+              <div><strong>{data.metrics.medianLatencyMs == null ? '—' : `${data.metrics.medianLatencyMs} ms`}</strong><span>{t("Median server response")}</span></div>
+              <div><strong>{data.metrics.reminderDeliveryRate == null ? '—' : `${data.metrics.reminderDeliveryRate}%`}</strong><span>{t("Carrier connection rate")}</span></div>
             </div>
             {!!data.metrics.byIntent.length && <div className="intent-chips">
               {data.metrics.byIntent.map(({ intent, count }) => <span className="admin-badge" key={intent}>{intent.replaceAll('_', ' ')}: {count}</span>)}
             </div>}
           </section>}
           <section className="card admin-card" aria-labelledby="integrations-heading">
-            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="signal" /></span><div><h2 id="integrations-heading">Integrations</h2><p>Reminder deliveries use {data.telephony.status === 'configured' ? 'live carrier dispatch' : 'simulated local queue'}.</p></div></div>
+            <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="signal" /></span><div><h2 id="integrations-heading">{t("Integrations")}</h2><p>{data.telephony.status === 'configured' ? t("Reminder calls use the live carrier.") : t("Reminder calls run in the simulator.")}</p></div></div>
             <div className="integration-details">
-              <span>Telephony <StatusBadge status={data.telephony.status} /></span>
+              <span>{t("Telephony")} <StatusBadge status={data.telephony.status} /></span>
               <span>Sarvam <StatusBadge status={status?.sarvam.status ?? 'loading'} /></span>
-              {data.usingDefaultPassword && <span>Password <StatusBadge status="demo-default" /></span>}
+              {data.usingDefaultPassword && <span>{t("Password")} <StatusBadge status="demo-default" /></span>}
             </div>
           </section>
         </div>}
@@ -157,6 +169,6 @@ export function Admin({ status }: { status: Status | null }) {
         {section === 'reminders' && <AdminReminders data={data} mutate={mutate} busy={busy} />}
         {section === 'callbacks' && <AdminCallbacks data={data} mutate={mutate} busy={busy} />}
       </div>
-    </div> : notice?.type === 'error' ? <button className="button light-button" type="button" onClick={() => window.location.reload()}>Retry loading desk</button> : <p role="status">Loading volunteer desk…</p>}
+    </div> : notice?.type === 'error' ? <button className="button light-button" type="button" onClick={() => window.location.reload()}>{t("Retry loading desk")}</button> : <p role="status">{t("Loading volunteer desk…")}</p>}
   </main>;
 }

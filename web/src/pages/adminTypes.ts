@@ -70,6 +70,8 @@ export interface Callback {
 
 export interface AdminData {
   clock: string;
+  canReset?: boolean;
+  realClock?: boolean;
   usingDefaultPassword?: boolean;
   cases: AdminCase[];
   callers: AdminCaller[];

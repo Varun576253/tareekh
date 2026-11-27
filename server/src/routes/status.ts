@@ -26,6 +26,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   });
   router.get('/status', (_req, res) => res.json({
     sarvam: sarvamStatus(), telephony: telephony.status(), synthetic: true, clock: nowIso(db),
+    usingDefaultPassword: !process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === 'tareekh-demo',
   }));
   router.get('/telephony/status', (_req, res) => res.json(telephony.status()));
   router.get('/reminders/incoming', (_req, res) => res.json({ pending: calls.hasIncoming() }));

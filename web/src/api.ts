@@ -45,8 +45,9 @@ export interface CallReply {
 
 export interface Status {
   sarvam: { status: 'key not set' | 'configured' };
-  telephony: { status: 'unconfigured' | 'stub'; provider?: string };
+  telephony: { status: 'unconfigured' | 'stub' | 'configured'; provider?: string };
   synthetic: boolean;
+  usingDefaultPassword?: boolean;
   clock: string;
 }
 

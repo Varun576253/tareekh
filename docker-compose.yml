@@ -16,6 +16,7 @@ services:
       PHONE_CONTACT_KEY: "${PHONE_CONTACT_KEY:-}"
       VOLUNTEER_PHONE: "${VOLUNTEER_PHONE:-}"
       CLOCK: "${CLOCK:-demo}"
+      DEMO_RESET: "${DEMO_RESET:-1}"
     volumes:
       - tareekh-data:/app/data
     healthcheck:

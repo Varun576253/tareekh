@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: tareekh
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: DEMO_RESET
+        value: "1"
+      - key: CLOCK
+        value: demo

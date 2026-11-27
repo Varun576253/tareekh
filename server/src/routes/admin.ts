@@ -1,5 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
+import { seedDatabase } from '../seed.js';
+import { DEMO_START } from '../db.js';
 import { decryptContact, encryptContact } from '../contacts.js';
 import { hashPhone, hashPin, normalizePhone, nowIso, setClock, verifyPin } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
@@ -98,6 +100,22 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     next();
   });
 
+  const canReset = () => process.env.DEMO_RESET === '1' && process.env.CLOCK !== 'real'
+    && telephony.status().status === 'unconfigured';
+
+  router.post('/reset', (_req, res) => {
+    check(canReset(), 'The synthetic reset is unavailable.', 403);
+    db.transaction(() => {
+      db.exec(`DELETE FROM call_log; DELETE FROM callbacks; DELETE FROM reminders; DELETE FROM caller_cases;
+        DELETE FROM facts; DELETE FROM orders; DELETE FROM case_metadata; DELETE FROM callers; DELETE FROM cases;
+        DELETE FROM settings WHERE key = 'seeded';`);
+      setClock(db, DEMO_START);
+      seedDatabase(db);
+    })();
+    calls.reset();
+    res.json({ ok: true });
+  });
+
   router.get('/', (_req, res) => {
     const callers = db.prepare(`SELECT id, name, phone_masked AS phoneMasked, shared_phone AS sharedPhone,
       consent_spoken AS consentSpoken, consent_reminders AS consentReminders, consent_alternative AS consentAlternative,
@@ -127,6 +145,8 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     const totalSessions = (db.prepare('SELECT COUNT(DISTINCT session_id) AS count FROM call_log').get() as { count: number }).count;
     res.json({
       clock: nowIso(db),
+      canReset: canReset(),
+      realClock: process.env.CLOCK === 'real',
       usingDefaultPassword: (process.env.ADMIN_PASSWORD || 'tareekh-demo') === 'tareekh-demo',
       cases: db.prepare('SELECT id, case_no AS caseNo, cnr, court, plaintiff || \' v. \' || defendant AS parties FROM cases ORDER BY id').all(),
       callers: callers.map((caller) => ({

@@ -573,6 +573,7 @@ export function createCallService(db: Db) {
 
   return {
     start, input,
+    reset() { sessions.clear(); attempts.clear(); incoming.length = 0; },
     enqueue(reminders: Reminder[]) { incoming.unshift(...reminders.sort((a, b) => b.id - a.id)); },
     hasIncoming() { cleanIncoming(); return incoming.length > 0; },
     allowProvider(id: string, line: string, text?: string) {
