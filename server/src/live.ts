@@ -21,7 +21,12 @@ const listeners = new Set<Listener>();
 const recent: LiveTurnEvent[] = [];
 const MAX_RECENT = 20;
 
+export function liveDemoEnabled() {
+  return process.env.DEMO_RESET === '1';
+}
+
 export function publishLiveTurn(event: LiveTurnEvent) {
+  if (!liveDemoEnabled()) return;
   recent.push(event);
   if (recent.length > MAX_RECENT) recent.shift();
   for (const listener of listeners) listener(event);

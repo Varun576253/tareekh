@@ -18,7 +18,7 @@ type Section = typeof sections[number][0];
 export function Admin({ status }: { status: Status | null }) {
   const t = useAdminText();
   const adminLang = useContext(AdminLanguage);
-  const liveEvents = useLiveTurns();
+  const liveEvents = useLiveTurns(status?.liveCalls === true);
   const [token, setToken] = useState(() => sessionStorage.getItem('tareekh-admin') ?? '');
   const [data, setData] = useState<AdminData | null>(null);
   const [section, setSection] = useState<Section>('overview');
@@ -120,7 +120,7 @@ export function Admin({ status }: { status: Status | null }) {
     {alert}
     {data ? <div className="admin-layout">
       <nav className="admin-nav" aria-label={t("Volunteer sections")}>
-        {sections.map(([id, label, icon]) => <button className={id === section ? 'current' : ''} type="button" key={id} aria-current={id === section ? 'page' : undefined}
+        {sections.filter(([id]) => id !== 'live' || status?.liveCalls).map(([id, label, icon]) => <button className={id === section ? 'current' : ''} type="button" key={id} aria-current={id === section ? 'page' : undefined}
           data-testid={`admin-nav-${id}`} onClick={() => { setSection(id); setNotice(undefined); }}><Icon name={icon} size={18} />{t(label)}</button>)}
         <div className="admin-nav-status"><Icon name="signal" size={17} /><span>{t("Telephony")}</span><StatusBadge status={data.telephony.status} /></div>
       </nav>

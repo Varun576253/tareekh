@@ -19,10 +19,10 @@ export interface LiveEvent {
   delayMs?: number;
 }
 
-export function useLiveTurns() {
+export function useLiveTurns(enabled: boolean) {
   const [events, setEvents] = useState<LiveEvent[]>([]);
   useEffect(() => {
-    if (typeof EventSource === 'undefined') return;
+    if (!enabled || typeof EventSource === 'undefined') return;
     const source = new EventSource('/api/live');
     const onTurn = (message: MessageEvent<string>) => {
       try {
@@ -35,13 +35,12 @@ export function useLiveTurns() {
       source.removeEventListener('turn', onTurn as EventListener);
       source.close();
     };
-  }, []);
+  }, [enabled]);
   return events;
 }
 
-export function LiveCallPanel({ language, events }: { language: Language; events?: LiveEvent[] }) {
-  const subscribed = useLiveTurns();
-  const items = (events ?? subscribed).filter((event) => event.channel === 'phone');
+export function LiveCallPanel({ language, events }: { language: Language; events: LiveEvent[] }) {
+  const items = events.filter((event) => event.channel === 'phone');
   const t = copy[language];
   const latest = items[items.length - 1];
   const turns: Turn[] = items.map((event) => ({

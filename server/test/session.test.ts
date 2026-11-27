@@ -159,7 +159,7 @@ describe('call turns', () => {
     expect(advice.text).toContain('15100');
     const transfer = calls.input('sid-1', start.sessionId, 'key', '8');
     expect(transfer).toMatchObject({ intent: 'legal_aid', dialNumber: '15100', event: 'transfer_15100' });
-    expect(renderVoiceXml(transfer)).toContain('<Dial>15100</Dial>');
+    expect(renderVoiceXml(transfer)).not.toContain('<Dial>');
 
     const s2 = calls.start('sid-2', false);
     calls.input('sid-2', s2.sessionId, 'text', '1234');

@@ -54,6 +54,7 @@ export interface Reminder {
   kind?: string;
   status: 'scheduled' | 'sent' | 'cancelled';
   attempts?: number;
+  attemptHistory?: { attempt: number; startedAt: string; result: string }[];
   deliveryNote?: string;
 }
 

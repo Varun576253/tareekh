@@ -8,6 +8,7 @@ import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
 import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
+import { legalAidDestination } from './telephony.js';
 
 type Stage = 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 type Kind = 'speech' | 'text' | 'key' | 'silence' | 'end';
@@ -38,7 +39,7 @@ interface Session {
   link?: Link;
   reminder?: Reminder;
   lastIntent?: AnswerIntent | 'summary' | 'court_info';
-  lastQuery?: string;
+  askedJudgmentDate?: boolean;
   lastText?: string;
   lastFailure?: string;
   callbackRequested?: boolean;
@@ -145,11 +146,36 @@ const prompts = {
   },
 };
 
+const phoneAdvice: Prompt = {
+  text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य पर कॉल कीजिए, या आठ दबाइए।',
+  gloss: prompts.advice.gloss,
+};
+const legalAidConnect: Prompt = {
+  text: 'मुफ़्त कानूनी सहायता के लिए मैं आपकी कॉल जोड़ रही हूँ।',
+  gloss: prompts.legalAid.gloss,
+};
+const legalAidDirect: Prompt = {
+  text: 'मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य, पर कॉल कीजिए। फिर से सुनिए, एक पाँच एक शून्य शून्य। आप आगे कोई भी सवाल पूछ सकते हैं।',
+  gloss: 'Muft kaanooni sahayata ke liye ek paanch ek shunya shunya par call kijiye. Phir se suniye, ek paanch ek shunya shunya.',
+};
+const phoneSafetyThreat: Prompt = {
+  text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी एक एक दो पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
+  gloss: prompts.safetyThreat.gloss,
+};
+export const dialFailurePrompt: Prompt = {
+  text: 'जुड़ नहीं पाया, एक पाँच एक शून्य शून्य पर खुद कॉल कीजिए। आप आगे कोई भी सवाल पूछ सकते हैं।',
+  gloss: 'Jud nahi paaya, 15100 par khud call kijiye. Aap aage koi bhi sawaal poochh sakte hain.',
+};
+
 const questions: Record<string, Intent> = {
   '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
   '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
 };
-export const fixedPhonePrompts = Object.values(prompts).map(({ text }) => text);
+export const fixedPhonePrompts = [
+  ...[...Object.values(prompts), phoneAdvice, legalAidConnect, phoneSafetyThreat, dialFailurePrompt]
+    .map(({ text }) => ({ text: phoneSafeHindi(text), pace: 0.9 })),
+  { text: phoneSafeHindi(legalAidDirect.text), pace: 0.85 },
+];
 
 function spokenPages(value: string): string[] {
   const pages: string[] = [];
@@ -190,12 +216,13 @@ export function createCallService(db: Db) {
   const sessions = new Map<string, Session>();
   const attempts = new Map<string, { count: number; until: number }>();
   const incoming: Reminder[] = [];
+  const turnLogs = new WeakMap<Turn, number>();
   const expiry = 15 * 60_000;
   const pinWindow = 60_000;
 
   function saveSession(session: Session) {
     db.prepare('INSERT OR REPLACE INTO call_sessions (id, line, data_json, expires_at) VALUES (?, ?, ?, ?)')
-      .run(session.id, session.line, JSON.stringify(session), session.touched + expiry);
+      .run(session.id, session.line, JSON.stringify({ ...session, digits: '' }), session.touched + expiry);
   }
 
   function loadSession(line: string, id: string): Session | undefined {
@@ -211,6 +238,7 @@ export function createCallService(db: Db) {
     }
     try {
       const parsed = JSON.parse(row.data_json) as Session;
+      parsed.digits = '';
       sessions.set(parsed.id, parsed);
       return parsed;
     } catch {
@@ -332,7 +360,7 @@ export function createCallService(db: Db) {
       : intent === 'court_info'
         ? buildCourtInfoAnswer(db, link.caseId, link.scope, session.phone)
         : buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent, phone: session.phone });
-    if (intent === 'next_date' && result.answered && /(?:faisla|फैसला|फ़ैसला|judg?ment|verdict)/iu.test(session.lastQuery ?? '')) {
+    if (intent === 'next_date' && result.answered && session.askedJudgmentDate) {
       result = {
         ...result,
         text: `फ़ैसला अदालत तय करती है। ${result.text}`,
@@ -360,11 +388,13 @@ export function createCallService(db: Db) {
   function logged(session: Session, intent: Intent, turn: Turn, continuation = false) {
     const question = !continuation && (intent === 'summary' || isQuestion(intent));
     const logicMs = session.inputStarted === undefined ? null : performance.now() - session.inputStarted;
-    db.prepare(`INSERT INTO call_log (session_id, intent, answered, needed_repeat, ts, verified_answer, fallback_used, latency_ms, logic_ms)
+    const row = db.prepare(`INSERT INTO call_log (session_id, intent, answered, needed_repeat, ts, verified_answer, fallback_used, latency_ms, logic_ms)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(session.id, intent, Number(turn.answered ?? false),
       Number(intent === 'repeat' || intent === 'slower'), nowIso(db), question ? Number(!!turn.source && !!turn.answered) : null,
       Number(!!session.usedFallback), logicMs, logicMs);
-    return { ...turn, intent };
+    const result = { ...turn, intent };
+    turnLogs.set(result, Number(row.lastInsertRowid));
+    return result;
   }
 
   function callback(session: Session, customReason?: string) {
@@ -415,7 +445,8 @@ export function createCallService(db: Db) {
     }
     session.digits = '';
     const pin = parsePin(value);
-    if (!pin) return reply(session, prompts.shortPin);
+    if (!pin) return askAgain(session, prompts.shortPin);
+    session.unheard = 0;
     const previous = attempts.get(session.lockKey);
     const count = previous && previous.until > Date.now() ? previous.count : 0;
     if (count >= 3) {
@@ -462,7 +493,7 @@ export function createCallService(db: Db) {
     }, { cases });
   }
 
-  function askAgain(session: Session) {
+  function askAgain(session: Session, firstPrompt = prompts.unsure) {
     session.unheard += 1;
     if (session.unheard >= 3) {
       callback(session, 'Repeated unheard speech');
@@ -476,14 +507,10 @@ export function createCallService(db: Db) {
       const fallback = session.stage === 'pin' ? prompts.pinKeys : session.phone ? prompts.phoneMenu : prompts.keys;
       return reply(session, fallback, { intent: 'unknown' });
     }
-    return reply(session, prompts.unsure, { intent: 'unknown' });
+    return reply(session, firstPrompt, { intent: 'unknown' });
   }
 
   function adviceTurn(session: Session) {
-    const phoneAdvice = {
-      text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य पर कॉल कीजिए, या आठ दबाइए।',
-      gloss: prompts.advice.gloss,
-    };
     const basePrompt = session.phone ? phoneAdvice : prompts.advice;
     if (!speakAllowed(session)) return logged(session, 'advice', reply(session, basePrompt, { answered: false }));
     const row = db.prepare('SELECT lawyer_contact FROM callers WHERE id = ?').get(session.callerId!) as { lawyer_contact: string | null } | undefined;
@@ -499,25 +526,18 @@ export function createCallService(db: Db) {
     if (intent === 'callback') return callback(session);
     if (intent === 'safety_money') return logged(session, 'safety_money', reply(session, prompts.safetyMoney, { answered: true }));
     if (intent === 'safety_threat') {
-      const prompt = session.phone ? {
-        text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी एक एक दो पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
-        gloss: prompts.safetyThreat.gloss,
-      } : prompts.safetyThreat;
+      const prompt = session.phone ? phoneSafetyThreat : prompts.safetyThreat;
       return logged(session, 'safety_threat', reply(session, prompt, { answered: true }));
     }
     if (intent === 'legal_aid') {
       if (session.phone) {
-        const legalAidDial = process.env.LEGAL_AID_DIAL?.trim();
+        const legalAidDial = legalAidDestination();
         if (legalAidDial) {
-          return logged(session, 'legal_aid', reply(session, {
-            text: 'मुफ़्त कानूनी सहायता के लिए मैं आपकी कॉल जोड़ रही हूँ।',
-            gloss: prompts.legalAid.gloss,
-          }, { answered: true, dialNumber: legalAidDial, event: 'transfer_15100' }));
+          return logged(session, 'legal_aid', reply(session, legalAidConnect,
+            { answered: true, dialNumber: legalAidDial, event: 'transfer_15100' }));
         }
-        return logged(session, 'legal_aid', reply(session, {
-          text: 'मुफ़्त कानूनी सहायता के लिए, एक पाँच एक शून्य शून्य, पर कॉल कीजिए। फिर से सुनिए, एक पाँच एक शून्य शून्य। आप आगे कोई भी सवाल पूछ सकते हैं।',
-          gloss: 'Muft kaanooni sahayata ke liye ek paanch ek shunya shunya par call kijiye. Phir se suniye, ek paanch ek shunya shunya.',
-        }, { answered: true, pace: 0.85, event: 'transfer_15100' }));
+        return logged(session, 'legal_aid', reply(session, legalAidDirect,
+          { answered: true, pace: 0.85, event: 'transfer_15100' }));
       }
       return logged(session, 'legal_aid', reply(session, prompts.legalAid, {
         answered: true, dialNumber: '15100', event: 'transfer_15100',
@@ -557,7 +577,8 @@ export function createCallService(db: Db) {
     }
     if (intent === 'advice') return adviceTurn(session);
     if (isQuestion(intent)) return answer(session, intent);
-    return logged(session, 'unknown', askAgain(session));
+    const turn = askAgain(session);
+    return logged(session, turn.intent ?? 'unknown', turn);
   }
 
   function input(line: string, id: string, kind: Kind, value: string, confidence?: number, overrideIntent?: Intent, startedAt = performance.now()): Turn {
@@ -568,7 +589,8 @@ export function createCallService(db: Db) {
     session.touched = Date.now();
     session.usedFallback = overrideIntent !== undefined;
     session.inputStarted = startedAt;
-    session.lastQuery = kind === 'speech' || kind === 'text' ? value : undefined;
+    session.askedJudgmentDate = (kind === 'speech' || kind === 'text')
+      && /(?:faisla|फैसला|फ़ैसला|judg?ment|verdict)/iu.test(value);
     if (session.phone && session.stage === 'questions' && session.lastIntent) {
       if (kind === 'key' && value === '2' && session.more) {
         session.page = (session.page ?? 0) + 1;
@@ -606,6 +628,7 @@ export function createCallService(db: Db) {
     }
     session.silences = 0;
     if (intent === 'safety_money' || intent === 'safety_threat' || intent === 'legal_aid') {
+      session.unheard = 0;
       return resolveIntent(session, intent, value);
     }
     if (session.stage === 'locked') return intent === 'callback' ? callback(session) : reply(session, prompts.locked);
@@ -614,7 +637,6 @@ export function createCallService(db: Db) {
     if (session.stage === 'pin') {
       if (uncertain) return askAgain(session);
       if (kind !== 'key' && intent === 'callback') return callback(session);
-      session.unheard = 0;
       return authenticate(session, kind, value);
     }
 
@@ -632,7 +654,8 @@ export function createCallService(db: Db) {
       const link = choice === null ? undefined : authorized[choice - 1];
       if (!link) return askAgain(session);
       if (uncertain) {
-        if (session.unheard++ >= 1) return reply(session, prompts.keys);
+        if (session.unheard >= 1) return askAgain(session);
+        session.unheard++;
         session.confirmation = { type: 'case', choice: choice! };
         return reply(session, { text: `मामला नंबर ${choice} कहा था?`, gloss: `Maamla number ${choice} kaha tha?` });
       }
@@ -644,7 +667,8 @@ export function createCallService(db: Db) {
     if (uncertain) {
       const label = confirmationLabels[picked];
       if (!label) return askAgain(session);
-      if (session.unheard++ >= 1) return reply(session, prompts.keys);
+      if (session.unheard >= 1) return askAgain(session);
+      session.unheard++;
       session.confirmation = { type: 'intent', intent: picked };
       return reply(session, { text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
     }
@@ -662,16 +686,18 @@ export function createCallService(db: Db) {
     },
     enqueue(reminders: Reminder[]) { incoming.unshift(...reminders.sort((a, b) => b.id - a.id)); },
     hasIncoming() { cleanIncoming(); return incoming.length > 0; },
-    recordTurnTimings(sessionId: string, timings: { sttMs?: number; logicMs?: number; ttsMs?: number }) {
-      const latest = db.prepare('SELECT id, stt_ms, logic_ms, tts_ms FROM call_log WHERE session_id = ? ORDER BY id DESC LIMIT 1')
-        .get(sessionId) as { id: number; stt_ms: number | null; logic_ms: number | null; tts_ms: number | null } | undefined;
-      if (!latest) return;
-      const sttMs = timings.sttMs ?? latest.stt_ms;
-      const logicMs = timings.logicMs ?? latest.logic_ms;
-      const ttsMs = timings.ttsMs ?? latest.tts_ms;
-      const total = (sttMs ?? 0) + (logicMs ?? 0) + (ttsMs ?? 0);
-      db.prepare('UPDATE call_log SET stt_ms = ?, logic_ms = ?, tts_ms = ?, latency_ms = COALESCE(?, latency_ms) WHERE id = ?')
-        .run(sttMs, logicMs, ttsMs, total > 0 ? total : null, latest.id);
+    recordTurnTimings(turn: Turn, { sttMs = null, logicMs, ttsMs, totalMs }: {
+      sttMs?: number | null; logicMs: number; ttsMs: number; totalMs: number;
+    }) {
+      const id = turnLogs.get(turn);
+      if (id !== undefined) {
+        db.prepare('UPDATE call_log SET stt_ms = ?, logic_ms = ?, tts_ms = ?, latency_ms = ? WHERE id = ?')
+          .run(sttMs, logicMs, ttsMs, totalMs, id);
+      } else {
+        db.prepare(`INSERT INTO call_log (session_id, intent, answered, ts, stt_ms, logic_ms, tts_ms, latency_ms)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(turn.sessionId, turn.intent ?? 'flow', Number(!!turn.answered), nowIso(db), sttMs, logicMs, ttsMs, totalMs);
+      }
     },
     allowProvider(id: string, line: string, text?: string) {
       const session = loadSession(line, id);

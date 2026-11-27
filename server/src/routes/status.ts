@@ -3,7 +3,7 @@ import { getCachedAudio } from '../audio.js';
 import type { Db } from '../db.js';
 import { nowIso } from '../db.js';
 import { sarvamStatus, synthesize, transcribe } from '../sarvam.js';
-import { recentLiveTurns, subscribeLiveTurns } from '../live.js';
+import { liveDemoEnabled, recentLiveTurns, subscribeLiveTurns } from '../live.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
 import { callerLine } from './call.js';
@@ -28,10 +28,12 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   router.get('/status', (_req, res) => res.json({
     sarvam: sarvamStatus(), telephony: telephony.status(), synthetic: true, clock: nowIso(db),
     usingDefaultPassword: !process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === 'tareekh-demo',
+    liveCalls: liveDemoEnabled(),
   }));
   router.get('/telephony/status', (_req, res) => res.json(telephony.status()));
   router.get('/reminders/incoming', (_req, res) => res.json({ pending: calls.hasIncoming() }));
   router.get('/live', (req, res) => {
+    if (!liveDemoEnabled()) return res.sendStatus(404);
     res.set({
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-store',

@@ -10,7 +10,8 @@ import { dispatchReminders, isWithinCallHoursIst, scheduleDateChangedAlert } fro
 import { callRoutes } from '../src/routes/call.js';
 import { DEMO_CALLERS, seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
-import { createTelephony, type TelephonyAdapter } from '../src/telephony.js';
+import { createTelephony, renderVoiceXml, type TelephonyAdapter } from '../src/telephony.js';
+import { encryptContact } from '../src/contacts.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -105,7 +106,7 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
       return new Response(null, { status: 204 });
     }
     if (url === 'https://api.sarvam.ai/speech-to-text') {
-      return Response.json({ transcript: 'अगली तारीख कब है' });
+      return Response.json({ transcript: 'हमका कब जाय का है' });
     }
     if (url === 'https://api.sarvam.ai/text-to-speech') {
       return Response.json({ audios: [Buffer.from('RIFFtest').toString('base64')] });
@@ -137,7 +138,7 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
     // Bad signature returns 403
     expect((await postWebhook('/api/call/voice-webhook', { CallSid: 'CA1', From: '+919900004103' }, true)).status).toBe(403);
 
-    // Inbound call for single-case caller Meena (PIN 3456) -> PIN uses Gather, questions use Record
+    // PIN entry uses Gather. Questions after selecting the case use Record.
     const startRes = await postWebhook('/api/call/voice-webhook', { CallSid: 'CA-rec', From: '+919900004101' });
     expect(startRes.status).toBe(200);
     const startXml = await startRes.text();
@@ -146,7 +147,10 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
     expect(sessionId).toBeTruthy();
 
     // Enter PIN 1234 -> pick case 1 -> gets <Record ...> because PHONE_STT=saaras
-    await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', Digits: '1234' });
+    await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', SpeechResult: 'एक दो तीन चार' });
+    const saved = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(sessionId) as { data_json: string };
+    expect(saved.data_json).not.toContain('एक दो तीन चार');
+    expect(saved.data_json).not.toContain('lastQuery');
     const pickedRes = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', Digits: '1' });
     const pickedXml = await pickedRes.text();
     expect(pickedXml).toContain('<Record maxLength="8"');
@@ -160,10 +164,26 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
     });
     expect(recRes.status).toBe(200);
     expect(externalCalls.some((c) => c.method === 'DELETE' && c.url.includes('RE123.json'))).toBe(true);
-    const timing = db.prepare('SELECT stt_ms, logic_ms, tts_ms FROM call_log WHERE session_id = ? ORDER BY id DESC LIMIT 1')
-      .get(sessionId) as { stt_ms: number | null; logic_ms: number | null; tts_ms: number | null };
+    const timing = db.prepare('SELECT intent, answered, stt_ms, logic_ms, tts_ms, latency_ms FROM call_log WHERE session_id = ? ORDER BY id DESC LIMIT 1')
+      .get(sessionId) as { intent: string; answered: number; stt_ms: number | null; logic_ms: number | null; tts_ms: number | null; latency_ms: number };
+    expect(timing).toMatchObject({ intent: 'next_date', answered: 1 });
     expect(timing.stt_ms).not.toBeNull();
     expect(timing.logic_ms).not.toBeNull();
+    expect(timing.tts_ms).not.toBeNull();
+    expect(timing.latency_ms + 1).toBeGreaterThanOrEqual(timing.logic_ms! + timing.stt_ms! + timing.tts_ms!);
+
+    // Keys received from Record skip transcription and still delete the recording.
+    for (const [digit, intent] of Object.entries({ 1: 'next_date', 2: 'last_order', 3: 'documents', 4: 'attendance', 5: 'summary', 9: 'repeat' })) {
+      const req = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, {
+        CallSid: 'CA-rec', From: '+919900004101', Digits: digit,
+        RecordingUrl: `https://api.twilio.com/2010-04-01/Accounts/ACtest123/Recordings/REkey${digit}`,
+      });
+      expect(await req.text()).toContain('<Record');
+      expect(db.prepare('SELECT intent, stt_ms FROM call_log WHERE session_id = ? ORDER BY id DESC LIMIT 1').get(sessionId))
+        .toEqual({ intent, stt_ms: null });
+      expect(externalCalls).toContainEqual({ method: 'DELETE', url: `https://api.twilio.com/2010-04-01/Accounts/ACtest123/Recordings/REkey${digit}.json` });
+      expect(externalCalls.some((call) => call.url.endsWith(`REkey${digit}.wav`))).toBe(false);
+    }
 
     // LEGAL_AID_DIAL sets <Dial callerId=... timeout="20" action="/api/call/dial-status..."> and dial-status handles no-answer
     const aidRes = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', Digits: '8' });
@@ -174,6 +194,11 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
     const dialFailRes = await postWebhook(`/api/call/dial-status?sessionId=${sessionId}`, { CallSid: 'CA-rec', DialCallStatus: 'no-answer' });
     expect(dialFailRes.status).toBe(200);
     expect(await dialFailRes.text()).toContain('<Record maxLength="8"');
+    vi.stubEnv('LEGAL_AID_DIAL', '15100');
+    const localAid = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', Digits: '8' });
+    const localAidXml = await localAid.text();
+    expect(localAidXml).toContain('<Record');
+    expect(localAidXml).not.toContain('<Dial');
 
     // Voicemail AMD marks reminder failed without speaking or leaking PIN prompt
     const alerts = scheduleDateChangedAlert(db, 6);
@@ -190,11 +215,71 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
       status: 'scheduled',
       delivery_state: 'retry',
     });
+    expect(db.prepare('SELECT result FROM reminder_attempts WHERE reminder_id = ? AND attempt = 1').get(alert.id))
+      .toEqual({ result: 'voicemail' });
+
+    const claimAttempt = db.prepare("UPDATE reminders SET status = 'sent', attempts = ?, delivery_state = 'pending' WHERE id = ?");
+    claimAttempt.run(2, alert.id);
+    const missed = await postWebhook(`/api/call/reminder-status?reminderId=${alert.id}&attempt=2`, {
+      CallSid: 'CA-missed', Direction: 'outbound-api', CallStatus: 'no-answer',
+    });
+    expect(missed.status).toBe(204);
+    expect(db.prepare('SELECT delivery_state FROM reminders WHERE id = ?').get(alert.id)).toEqual({ delivery_state: 'retry' });
+
+    claimAttempt.run(3, alert.id);
+    const reminder = await postWebhook(`/api/call/voice-webhook?reminderId=${alert.id}&attempt=3`, {
+      CallSid: 'CA-change', Direction: 'outbound-api', To: '+919900004105', AnsweredBy: 'human',
+    });
+    const reminderSessionId = (await reminder.text()).match(/sessionId=([a-f0-9-]+)/i)?.[1]!;
+    const beforePin = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(reminderSessionId) as { data_json: string };
+    expect(JSON.parse(beforePin.data_json).lastText).toContain('तारीख़ बदल गई');
+    expect(JSON.parse(beforePin.data_json).lastText).not.toMatch(/दिसंबर|मामला/);
+    await postWebhook(`/api/call/voice-webhook?sessionId=${reminderSessionId}`, {
+      CallSid: 'CA-change', Direction: 'outbound-api', To: '+919900004105', Digits: '5678',
+    });
+    expect(db.prepare('SELECT intent, answered FROM call_log WHERE session_id = ? ORDER BY id DESC LIMIT 1').get(reminderSessionId))
+      .toEqual({ intent: 'next_date', answered: 1 });
+    const connected = await postWebhook(`/api/call/reminder-status?reminderId=${alert.id}&attempt=3`, {
+      CallSid: 'CA-change', Direction: 'outbound-api', CallStatus: 'completed',
+    });
+    expect(connected.status).toBe(204);
+    expect(db.prepare('SELECT result FROM reminder_attempts WHERE reminder_id = ? ORDER BY attempt').all(alert.id))
+      .toEqual([{ result: 'voicemail' }, { result: 'no-answer' }, { result: 'connected' }]);
+    expect(db.prepare('SELECT status, delivery_state FROM reminders WHERE id = ?').get(alert.id))
+      .toEqual({ status: 'sent', delivery_state: 'connected' });
 
     // Session persistence in SQLite call_sessions across service restart
     const restartedService = createCallService(db);
     const resumedTurn = restartedService.input('CA-rec', sessionId, 'key', '1');
     expect(resumedTurn.answered).toBe(true);
+
+    const end = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', Digits: '#' });
+    expect(await end.text()).toContain('<Hangup/>');
+    const hangup = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, {
+      CallSid: 'CA-rec', Digits: 'hangup',
+      RecordingUrl: 'https://api.twilio.com/2010-04-01/Accounts/ACtest123/Recordings/REhangup',
+    });
+    expect(await hangup.text()).toBe('<Response><Hangup/></Response>');
+    expect(externalCalls.some((call) => call.method === 'DELETE' && call.url.endsWith('REhangup.json'))).toBe(true);
+
+    const lockFields = { From: '+919900004101' };
+    const lockStart = await postWebhook('/api/call/voice-webhook', { ...lockFields, CallSid: 'CA-lock' });
+    const lockId = (await lockStart.text()).match(/sessionId=([a-f0-9-]+)/i)?.[1]!;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await postWebhook(`/api/call/voice-webhook?sessionId=${lockId}`, { ...lockFields, CallSid: 'CA-lock', Digits: '9999' });
+    }
+    const redial = await postWebhook('/api/call/voice-webhook', { ...lockFields, CallSid: 'CA-redial' });
+    const redialId = (await redial.text()).match(/sessionId=([a-f0-9-]+)/i)?.[1]!;
+    const locked = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(redialId) as { data_json: string };
+    expect(JSON.parse(locked.data_json).stage).toBe('locked');
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 16 * 60_000);
+    try {
+      const expired = await postWebhook(`/api/call/voice-webhook?sessionId=${lockId}`, { ...lockFields, CallSid: 'CA-lock', Digits: '1' });
+      expect(await expired.text()).toContain('<Hangup/>');
+    } finally {
+      clock.mockRestore();
+    }
 
     // 3-strike unheard escalation records callback and ends call
     const esc = restartedService.start('esc-line', { phone: true });
@@ -237,10 +322,16 @@ it('gates CALL_HOURS=any strictly on DEMO_RESET=1 and configures MachineDetectio
   const db = openDatabase(':memory:');
   try {
     seedDatabase(db);
-    setClock(db, '2026-11-27T20:00:00.000Z');
+    vi.stubEnv('PHONE_CONTACT_KEY', 'a'.repeat(64));
+    setClock(db, '2026-11-27T16:30:00.000Z'); // 22:00 IST
     db.prepare('DELETE FROM reminders').run();
-    const sent = await dispatchReminders(db, adapter, () => {});
-    expect(sent).toBe(0);
+    db.prepare('UPDATE callers SET phone_contact = ? WHERE id = (SELECT caller_id FROM caller_cases WHERE case_id = 6 LIMIT 1)')
+      .run(encryptContact('+919900004105'));
+    scheduleDateChangedAlert(db, 6, false);
+    expect(await dispatchReminders(db, adapter, () => {})).toBe(1);
+    expect(seenParams.at(-1)?.get('To')).toBe('+919900004105');
+    expect(db.prepare('SELECT result FROM reminder_attempts').all()).toEqual([{ result: 'pending' }]);
+    expect(renderVoiceXml({ sessionId: 'fallback', stage: 'pin', text: 'नमस्ते' })).toContain('voice="Polly.Aditi"');
   } finally {
     db.close();
   }

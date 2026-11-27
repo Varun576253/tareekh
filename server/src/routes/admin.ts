@@ -146,6 +146,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     };
     const callbackCount = (db.prepare('SELECT COUNT(*) AS count FROM callbacks').get() as { count: number }).count;
     const totalSessions = (db.prepare('SELECT COUNT(DISTINCT session_id) AS count FROM call_log').get() as { count: number }).count;
+    const attemptHistory = db.prepare('SELECT attempt, started_at AS startedAt, result FROM reminder_attempts WHERE reminder_id = ? ORDER BY attempt');
     res.json({
       clock: nowIso(db),
       canReset: canReset(),
@@ -173,7 +174,7 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       }[]).map((row) => ({
         id: row.id, callerId: row.caller_id, caseId: row.case_id, callerName: row.caller_name, caseNo: row.case_no,
         hearingDate: row.hearing_date, scheduledFor: row.scheduled_for, kind: row.kind, status: row.status,
-        attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined,
+        attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined, attemptHistory: attemptHistory.all(row.id),
       })),
       callbacks: db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
         a.reason, a.created_at AS createdAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id

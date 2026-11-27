@@ -85,6 +85,13 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
       data_json TEXT NOT NULL,
       expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS reminder_attempts (
+      reminder_id INTEGER NOT NULL REFERENCES reminders(id) ON DELETE CASCADE,
+      attempt INTEGER NOT NULL,
+      started_at TEXT NOT NULL,
+      result TEXT NOT NULL,
+      PRIMARY KEY (reminder_id, attempt)
+    );
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS orders_by_case ON orders(case_id, order_date DESC, id DESC);
     CREATE INDEX IF NOT EXISTS facts_by_case ON facts(case_id, kind, superseded_at);
@@ -107,6 +114,12 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   ensureColumn(db, 'reminders', 'attempted_at', 'TEXT');
   db.exec(`
     CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
+    CREATE INDEX IF NOT EXISTS call_sessions_expiry ON call_sessions(expires_at);
+    UPDATE call_sessions SET data_json = json_remove(data_json, '$.lastQuery', '$.digits')
+      WHERE json_valid(data_json) AND (json_type(data_json, '$.lastQuery') IS NOT NULL OR json_extract(data_json, '$.digits') <> '');
+    INSERT OR IGNORE INTO reminder_attempts (reminder_id, attempt, started_at, result)
+      SELECT id, attempts, attempted_at, CASE WHEN delivery_state = 'retry' THEN 'failed' ELSE delivery_state END
+      FROM reminders WHERE attempts > 0 AND attempted_at IS NOT NULL AND delivery_state IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS live_reminder_by_kind ON reminders (caller_id, case_id, hearing_date, kind)
       WHERE status IN ('scheduled','sent');
     DROP INDEX IF EXISTS live_reminder;

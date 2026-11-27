@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import express, { Router } from 'express';
 import type { Request } from 'express';
 import { ensureTurnAudio } from '../audio.js';
@@ -9,7 +10,7 @@ import { detectIntent } from '../intents.js';
 import { publishLiveTurn } from '../live.js';
 import { phoneSafeHindi } from '../numbers.js';
 import { transcribe } from '../sarvam.js';
-import { CallError, type CallService } from '../session.js';
+import { CallError, dialFailurePrompt, type CallService } from '../session.js';
 import {
   deleteTwilioRecording, fetchTwilioRecording, phoneSttMode,
   renderRejectXml, renderVoiceXml, verifyTwilioSignature, type TelephonyAdapter,
@@ -37,7 +38,8 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
   const ipQuota = new Map<string, { count: number; until: number }>();
 
   router.use((req, res, next) => {
-    const limit = Number(process.env.CALL_RATE_LIMIT || 120);
+    const configured = Number(process.env.CALL_RATE_LIMIT || 120);
+    const limit = Number.isSafeInteger(configured) && configured > 0 ? configured : 120;
     const now = Date.now();
     for (const [key, entry] of ipQuota) if (entry.until <= now) ipQuota.delete(key);
     const ip = callerLine(req);
@@ -86,6 +88,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : String(req.body?.sessionId || '');
     const digits = typeof req.body?.Digits === 'string' ? req.body.Digits.trim() : '';
     const recordingUrl = typeof req.body?.RecordingUrl === 'string' ? req.body.RecordingUrl.trim() : '';
+    if (recordingUrl) res.once('finish', () => { void deleteTwilioRecording(recordingUrl); });
     const answeredBy = typeof req.body?.AnsweredBy === 'string' ? req.body.AnsweredBy.trim() : '';
     const reminderId = typeof req.query.reminderId === 'string' && /^\d+$/.test(req.query.reminderId)
       ? Number(req.query.reminderId) : undefined;
@@ -94,13 +97,13 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     const missedCall = req.query.missedCall === '1';
 
     if (/^(?:machine_|fax)/i.test(answeredBy)) {
-      if (db && reminderId !== undefined) recordReminderResult(db, reminderId, attempt, false);
+      if (db && reminderId !== undefined) recordReminderResult(db, reminderId, attempt, false, 'voicemail');
       return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
     }
 
     let speech = typeof req.body?.SpeechResult === 'string' ? req.body.SpeechResult.trim() : '';
     let sttMs: number | undefined;
-    if (sessionId && !digits && !speech && recordingUrl && phoneSttMode() === 'saaras') {
+    if (sessionId && !digits && !speech && recordingUrl && phoneSttMode() === 'saaras' && calls.allowProvider(sessionId, line)) {
       const sttStart = performance.now();
       try {
         const wav = await fetchTwilioRecording(recordingUrl);
@@ -112,7 +115,6 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
         speech = '';
       } finally {
         sttMs = performance.now() - sttStart;
-        void deleteTwilioRecording(recordingUrl);
       }
     }
 
@@ -125,18 +127,20 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       }
       const turn = !sessionId
         ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true })
-        : digits
+        : digits === 'hangup'
+          ? calls.input(line, sessionId, 'end', '', undefined, undefined, logicStart)
+          : digits
           ? calls.input(line, sessionId, 'key', digits, undefined, undefined, logicStart)
           : speech
             ? calls.input(line, sessionId, 'speech', speech, undefined, override, logicStart)
             : calls.input(line, sessionId, 'silence', '', undefined, undefined, logicStart);
       const ttsStart = performance.now();
-      const audioId = await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
-      const ttsMs = audioId ? performance.now() - ttsStart : undefined;
-      const delayMs = Math.round(performance.now() - startedAt);
-      if (sessionId) calls.recordTurnTimings(turn.sessionId, { sttMs, ttsMs });
+      const audioId = digits === 'hangup' ? null : await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
+      const now = performance.now();
+      const delayMs = Math.round(now - startedAt);
+      calls.recordTurnTimings(turn, { sttMs, logicMs: ttsStart - logicStart, ttsMs: now - ttsStart, totalMs: delayMs });
       publishLiveTurn({
-        id: `${turn.sessionId}-${Date.now()}`,
+        id: randomUUID(),
         ts: new Date().toISOString(),
         channel: 'phone',
         stage: turn.stage,
@@ -151,7 +155,8 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       });
       const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
       const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
-      res.type('application/xml').send(renderVoiceXml(turn, '/api/call/voice-webhook', { audioUrl }));
+      res.type('application/xml').send(digits === 'hangup' ? '<Response><Hangup/></Response>'
+        : renderVoiceXml(turn, '/api/call/voice-webhook', { audioUrl }));
     } catch (error) {
       const fallbackText = error instanceof CallError && error.status === 404
         ? 'यह कॉल समाप्त हो गई है। कृपया फिर से कॉल कीजिए।'
@@ -168,26 +173,26 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     if (dialStatus === 'completed') {
       return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
     }
-    const text = phoneSafeHindi('जुड़ नहीं पाया, एक पाँच एक शून्य शून्य पर खुद कॉल कीजिए। आप आगे कोई भी सवाल पूछ सकते हैं।');
-    const gloss = 'Jud nahi paaya, 15100 par khud call kijiye. Aap aage koi bhi sawaal poochh sakte hain.';
+    const text = phoneSafeHindi(dialFailurePrompt.text);
+    const { gloss } = dialFailurePrompt;
+    const ttsStart = performance.now();
     const audioId = await ensureTurnAudio(text, 0.9);
+    const now = performance.now();
     const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
     const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;
+    const turn = { sessionId: sessionId || 'dial', stage: 'questions' as const, intent: 'legal_aid' as const, text, gloss };
+    if (sessionId) calls.recordTurnTimings(turn, { logicMs: ttsStart - startedAt, ttsMs: now - ttsStart, totalMs: now - startedAt });
     publishLiveTurn({
-      id: `${sessionId || 'dial'}-${Date.now()}`,
+      id: randomUUID(),
       ts: new Date().toISOString(),
       channel: 'phone',
       stage: 'questions',
       intent: 'legal_aid',
       text,
       gloss,
-      delayMs: Math.round(performance.now() - startedAt),
+      delayMs: Math.round(now - startedAt),
     });
-    return res.type('application/xml').send(renderVoiceXml({
-      sessionId: sessionId || 'dial',
-      stage: 'questions',
-      text,
-    }, '/api/call/voice-webhook', { audioUrl }));
+    return res.type('application/xml').send(renderVoiceXml(turn, '/api/call/voice-webhook', { audioUrl }));
   });
 
   router.post('/reminder-status', express.urlencoded({ extended: false, limit: '16kb' }), (req, res) => {
@@ -198,7 +203,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     const machine = /^(?:machine_|fax)/i.test(String(req.body?.AnsweredBy || ''));
     if (Number.isSafeInteger(reminderId) && Number.isSafeInteger(attempt)
       && ['completed', 'busy', 'failed', 'no-answer', 'canceled'].includes(status)) {
-      recordReminderResult(db, reminderId, attempt, status === 'completed' && !machine);
+      recordReminderResult(db, reminderId, attempt, status === 'completed' && !machine, machine ? 'voicemail' : status);
     }
     return res.sendStatus(204);
   });

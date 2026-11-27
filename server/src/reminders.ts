@@ -74,13 +74,16 @@ function nextCallTime(after: string) {
   return new Date(Date.parse(after) < opens ? opens : opens + 86_400_000).toISOString();
 }
 
-export function recordReminderResult(db: Db, reminderId: number, attempt: number, connected: boolean) {
+export function recordReminderResult(db: Db, reminderId: number, attempt: number, connected: boolean, failure = 'failed') {
   return db.transaction(() => {
     const row = db.prepare(`SELECT caller_id, case_id, hearing_date, kind FROM reminders
       WHERE id = ? AND attempts = ? AND delivery_state = 'pending' AND status = 'sent'`)
       .get(reminderId, attempt) as { caller_id: number; case_id: number; hearing_date: string; kind: string } | undefined;
     if (!row) return;
     const now = nowIso(db);
+    db.prepare(`INSERT INTO reminder_attempts (reminder_id, attempt, started_at, result) VALUES (?, ?, ?, ?)
+      ON CONFLICT(reminder_id, attempt) DO UPDATE SET result = excluded.result`)
+      .run(reminderId, attempt, now, connected ? 'connected' : failure);
     const retryAt = nextCallTime(new Date(Date.parse(now) + retryDelay).toISOString());
     const mayRetry = !connected && attempt < 3
       && (row.kind === 'date_changed' ? indiaDate(retryAt) < row.hearing_date
@@ -112,7 +115,7 @@ export async function dispatchReminders(db: Db, telephony: TelephonyAdapter, enq
   const expired = new Date(Date.parse(nowIso(db)) - 5 * 60_000).toISOString();
   const pending = db.prepare("SELECT id, attempts FROM reminders WHERE delivery_state = 'pending' AND attempted_at < ?")
     .all(expired) as { id: number; attempts: number }[];
-  for (const row of pending) recordReminderResult(db, row.id, row.attempts, false);
+  for (const row of pending) recordReminderResult(db, row.id, row.attempts, false, 'timeout');
   const due = dispatchDueReminders(db, true);
   await Promise.all(due.map(async ({ id, toPhone, attempt }) => {
     const result = await telephony.placeReminder({ reminderId: id, toPhone, attempt });
@@ -150,6 +153,7 @@ export function dispatchDueReminders(db: Db, live = false): (DueReminder | LiveR
     const claim = db.prepare(`UPDATE reminders SET status = 'sent', sent_at = NULL,
       attempts = attempts + 1, attempted_at = ?, delivery_state = 'pending', delivery_note = 'Awaiting carrier result'
       WHERE id = ? AND status = 'scheduled' RETURNING attempts`);
+    const logAttempt = db.prepare("INSERT INTO reminder_attempts (reminder_id, attempt, started_at, result) VALUES (?, ?, ?, 'pending')");
     const sent: (DueReminder | LiveReminder)[] = [];
     for (const reminder of due) {
       const next = getVerifiedNextDate(db, reminder.case_id, now);
@@ -177,7 +181,10 @@ export function dispatchDueReminders(db: Db, live = false): (DueReminder | LiveR
         continue;
       }
       const attempt = claim.get(now, reminder.id) as { attempts: number } | undefined;
-      if (attempt) sent.push({ ...item, toPhone, attempt: attempt.attempts });
+      if (attempt) {
+        logAttempt.run(reminder.id, attempt.attempts, now);
+        sent.push({ ...item, toPhone, attempt: attempt.attempts });
+      }
     }
     return sent;
   })();

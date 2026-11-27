@@ -56,7 +56,7 @@ export function getCachedAudio(turnId: string): Buffer | null {
   return entry ? entry.wav : null;
 }
 
-export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500): Promise<string | null> {
+export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500, persist = false): Promise<string | null> {
   if (sarvamStatus().status !== 'configured' || !text.trim()) return null;
   const cacheKey = `${pace.toFixed(2)}:${text}`;
   const existingId = textToId.get(cacheKey);
@@ -67,17 +67,21 @@ export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500
       return putCachedAudio(readFileSync(filePath), cacheKey);
     }
     const wav = await synthesize(text, pace, 8000, timeoutMs);
-    mkdirSync(audioDir(), { recursive: true });
-    writeFileSync(filePath, wav);
+    if (persist) {
+      try {
+        mkdirSync(audioDir(), { recursive: true });
+        writeFileSync(filePath, wav);
+      } catch { /* the in-memory audio is still available */ }
+    }
     return putCachedAudio(wav, cacheKey);
   } catch {
     return null;
   }
 }
 
-export async function prewarmFixedPrompts(texts: string[]): Promise<void> {
+export async function prewarmFixedPrompts(prompts: { text: string; pace: number }[]): Promise<void> {
   if (sarvamStatus().status !== 'configured') return;
-  for (const text of texts) {
-    await ensureTurnAudio(text, 0.9, 6000);
+  for (const { text, pace } of prompts) {
+    await ensureTurnAudio(text, pace, 2500, true);
   }
 }

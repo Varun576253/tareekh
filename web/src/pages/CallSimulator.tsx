@@ -37,7 +37,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
-  const liveEvents = useLiveTurns();
+  const liveEvents = useLiveTurns(status?.liveCalls === true);
   const phoneTurnCount = liveEvents.filter((event) => event.channel === 'phone').length;
   const current = useRef<CallReply | null>(null);
   const capture = useRef<Listening | null>(null);
@@ -315,10 +315,10 @@ export function CallSimulator({ language, status }: { language: Language; status
               <div><dt>{t.missingOrder}</dt><dd><code>3456</code></dd></div>
             </dl>
           </details>
-          <button type="button" className="button light-button" data-testid="toggle-live-feed" onClick={() => setLiveMode(!liveMode)}>
+          {status?.liveCalls && <button type="button" className="button light-button" data-testid="toggle-live-feed" onClick={() => setLiveMode(!liveMode)}>
             <Icon name="signal" size={15} />
             {liveMode ? t.backToSim : `${t.liveFeed}${phoneTurnCount ? ` (${phoneTurnCount})` : ''}`}
-          </button>
+          </button>}
         </div>
       </section>
 

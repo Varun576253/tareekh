@@ -91,28 +91,34 @@ export function phoneSttMode(): 'saaras' | 'twilio' {
   return process.env.SARVAM_API_KEY?.trim() ? 'saaras' : 'twilio';
 }
 
-function isAllowedTwilioRecordingUrl(url: string): boolean {
+function twilioRecordingPath(url: string, accountId: string): string | null {
   try {
     const parsed = new URL(url);
-    return parsed.protocol === 'https:' && (parsed.hostname === 'api.twilio.com' || parsed.hostname.endsWith('.twilio.com'));
+    const prefix = `/2010-04-01/Accounts/${encodeURIComponent(accountId)}/Recordings/`;
+    if (parsed.origin !== 'https://api.twilio.com' || !parsed.pathname.startsWith(prefix)) return null;
+    const sid = parsed.pathname.slice(prefix.length).replace(/\.(?:wav|mp3|json)$/i, '');
+    return /^RE[a-z0-9]+$/i.test(sid) ? parsed.origin + prefix + sid : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 export async function fetchTwilioRecording(recordingUrl: string): Promise<Buffer | null> {
   const { accountId, token } = envConfig();
-  if (!accountId || !token || !isAllowedTwilioRecordingUrl(recordingUrl)) return null;
+  const path = twilioRecordingPath(recordingUrl, accountId);
+  if (!accountId || !token || !path) return null;
   const auth = 'Basic ' + Buffer.from(accountId + ':' + token).toString('base64');
-  const cleanUrl = recordingUrl.replace(/\.wav$|\.mp3$|\.json$/i, '') + '.wav';
+  const deadline = AbortSignal.timeout(4000);
   for (let i = 0; i < 3; i++) {
     try {
-      const res = await fetch(cleanUrl, {
+      const res = await fetch(path + '.wav', {
         headers: { Authorization: auth },
-        signal: AbortSignal.timeout(4000),
+        signal: deadline,
       });
       if (res.ok) return Buffer.from(await res.arrayBuffer());
+      await res.body?.cancel();
     } catch { /* retry */ }
+    if (deadline.aborted) break;
     if (i < 2) await new Promise((resolve) => setTimeout(resolve, 300));
   }
   return null;
@@ -120,16 +126,21 @@ export async function fetchTwilioRecording(recordingUrl: string): Promise<Buffer
 
 export async function deleteTwilioRecording(recordingUrl: string): Promise<void> {
   const { accountId, token } = envConfig();
-  if (!accountId || !token || !isAllowedTwilioRecordingUrl(recordingUrl)) return;
+  const path = twilioRecordingPath(recordingUrl, accountId);
+  if (!accountId || !token || !path) return;
   const auth = 'Basic ' + Buffer.from(accountId + ':' + token).toString('base64');
-  const cleanUrl = recordingUrl.replace(/\.wav$|\.mp3$|\.json$/i, '') + '.json';
   try {
-    await fetch(cleanUrl, {
+    await fetch(path + '.json', {
       method: 'DELETE',
       headers: { Authorization: auth },
       signal: AbortSignal.timeout(4000),
     });
   } catch { /* ignore cleanup failures */ }
+}
+
+export function legalAidDestination(): string | undefined {
+  const dial = process.env.LEGAL_AID_DIAL?.trim();
+  return dial && /^\+[1-9]\d{7,14}$/.test(dial) ? dial : undefined;
 }
 
 export function renderVoiceXml(
@@ -142,15 +153,11 @@ export function renderVoiceXml(
   const promptTag = options?.audioUrl
     ? `<Play>${escapeXml(options.audioUrl)}</Play>`
     : `<Say language="hi-IN" voice="${sayVoice}">${spoken}</Say>`;
-  if (turn.dialNumber) {
-    const legalAidDial = process.env.LEGAL_AID_DIAL?.trim();
-    if (legalAidDial) {
-      const from = process.env.TELEPHONY_FROM_NUMBER?.trim();
-      const callerAttr = from ? ` callerId="${escapeXml(from)}"` : '';
-      const dialAction = escapeXml(`/api/call/dial-status?sessionId=${encodeURIComponent(turn.sessionId)}`);
-      return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Dial${callerAttr} timeout="20" action="${dialAction}" method="POST">${escapeXml(turn.dialNumber)}</Dial></Response>`;
-    }
-    return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Dial>${escapeXml(turn.dialNumber)}</Dial></Response>`;
+  if (turn.dialNumber && turn.dialNumber === legalAidDestination()) {
+    const from = process.env.TELEPHONY_FROM_NUMBER?.trim();
+    const callerAttr = from ? ` callerId="${escapeXml(from)}"` : '';
+    const dialAction = escapeXml(`/api/call/dial-status?sessionId=${encodeURIComponent(turn.sessionId)}`);
+    return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Dial${callerAttr} timeout="20" action="${dialAction}" method="POST">${escapeXml(turn.dialNumber)}</Dial></Response>`;
   }
   if (turn.stage === 'ended') {
     return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Hangup/></Response>`;
@@ -158,10 +165,10 @@ export function renderVoiceXml(
   const action = escapeXml(`${actionUrl}?sessionId=${encodeURIComponent(turn.sessionId)}`);
   const stt = options?.phoneStt ?? phoneSttMode();
   if (turn.stage === 'questions' && stt === 'saaras') {
-    return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Record maxLength="8" timeout="2" playBeep="false" trim="trim-silence" finishOnKey="0123456789*#" action="${action}" method="POST"/><Redirect method="POST">${action}</Redirect></Response>`;
+    return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Record maxLength="8" timeout="2" playBeep="false" trim="trim-silence" finishOnKey="0123456789*#" action="${action}" method="POST"/></Response>`;
   }
   const gatherAttrs = turn.stage === 'pin'
-    ? 'numDigits="4" timeout="8" actionOnEmptyResult="true" hints="0,1,2,3,4,5,6,7,8,9,एक,दो,तीन,चार,पाँच,छह,सात,आठ,नौ,शून्य"'
+    ? 'numDigits="4" timeout="8" actionOnEmptyResult="true" hints="0,1,2,3,4,5,6,7,8,9,एक,दो,तीन,चार,पाँच,छह,सात,आठ,नौ,शून्य,ek,do,teen,chaar,paanch,chhe,saat,aath,nau,shunya"'
     : 'numDigits="1" finishOnKey="" timeout="6" actionOnEmptyResult="true"';
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Gather input="dtmf speech" language="hi-IN" speechTimeout="auto" ${gatherAttrs} action="${action}" method="POST">${promptTag}</Gather></Response>`;
 }

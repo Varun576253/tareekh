@@ -48,6 +48,7 @@ export interface Status {
   telephony: { status: 'unconfigured' | 'stub' | 'configured'; provider?: string };
   synthetic: boolean;
   usingDefaultPassword?: boolean;
+  liveCalls?: boolean;
   clock: string;
 }
 
