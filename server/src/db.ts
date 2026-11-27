@@ -86,6 +86,9 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
     INSERT OR IGNORE INTO settings (key, value) VALUES ('clock', '${DEMO_START}');
   `);
   ensureColumn(db, 'cases', 'cnr', 'TEXT');
+  ensureColumn(db, 'call_log', 'verified_answer', 'INTEGER');
+  ensureColumn(db, 'call_log', 'fallback_used', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn(db, 'call_log', 'latency_ms', 'REAL');
   ensureColumn(db, 'callers', 'phone_hash', 'TEXT');
   ensureColumn(db, 'callers', 'phone_contact', 'TEXT');
   ensureColumn(db, 'reminders', 'kind', "TEXT NOT NULL DEFAULT 'day_before'");

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { buildAnswer, buildCourtInfoAnswer, buildShortAnswer, buildSummaryAnswer, getVerifiedNextDate } from './answers.js';
 import type { AnswerIntent } from './answers.js';
+import { describeDate, indiaDate } from './dates.js';
 import { nowIso, verifyPin } from './db.js';
 import type { Db, Role } from './db.js';
 import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
-import { parseCaseChoice, parsePin } from './numbers.js';
+import { parseCaseChoice, parsePin, speakCaseNumber } from './numbers.js';
 
 type Stage = 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 type Kind = 'speech' | 'text' | 'key' | 'silence' | 'end';
@@ -20,6 +21,11 @@ interface Session {
   line: string;
   lockKey: string;
   phoneHash?: string;
+  phone?: boolean;
+  page?: number;
+  more?: boolean;
+  inputStarted?: number;
+  usedFallback?: boolean;
   stage: Stage;
   digits: string;
   wrongPins: number;
@@ -71,6 +77,10 @@ const prompts = {
   menu: {
     text: 'आप अगली तारीख़, पिछले आदेश, काग़ज़ों या हाज़िरी के बारे में पूछ सकते हैं।',
     gloss: 'Aap agli tareekh, pichhle aadesh, kaagazon ya haaziri ke baare mein poochh sakte hain.',
+  },
+  phoneMenu: {
+    text: 'तारीख़ के लिए एक, पिछला आदेश दो, काग़ज़ तीन, हाज़िरी चार, पूरा हाल पाँच, तारीख़ का स्रोत छह, कानूनी मदद आठ, फिर सुनने के लिए नौ दबाइए।',
+    gloss: 'Tareekh ek, pichhla aadesh do, kaagaz teen, haaziri chaar, poora haal paanch, srot chhah, kaanooni madad aath, phir sunne ke liye nau.',
   },
   wrongPin: {
     text: 'यह पिन नहीं मिला। अपना चार अंक का पिन फिर से बोलिए या दबाइए।',
@@ -138,6 +148,22 @@ const questions: Record<string, Intent> = {
   '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
   '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
 };
+export const fixedPhonePrompts = Object.values(prompts).map(({ text }) => text);
+
+function spokenPages(value: string): string[] {
+  const pages: string[] = [];
+  let page = '';
+  for (const sentence of value.split(/(?<=[।.!?])\s+/u)) {
+    const combined = page ? page + ' ' + sentence : sentence;
+    if (page && combined.split(/\s+/u).length > 24) {
+      pages.push(page);
+      page = sentence;
+    } else page = combined;
+  }
+  if (page) pages.push(page);
+  return pages;
+}
+
 const confirmationLabels: Partial<Record<Intent, Prompt>> = {
   next_date: { text: 'अगली तारीख़', gloss: 'Agli tareekh' },
   last_order: { text: 'पिछला आदेश', gloss: 'Pichhla aadesh' },
@@ -191,7 +217,7 @@ export function createCallService(db: Db) {
     }
   }
 
-  function start(line: string, options: boolean | { reminder?: boolean; reminderId?: number; missedCall?: boolean; phoneHash?: string } = false) {
+  function start(line: string, options: boolean | { reminder?: boolean; reminderId?: number; missedCall?: boolean; phoneHash?: string; phone?: boolean } = false) {
     const reminder = typeof options === 'boolean' ? options : Boolean(options.reminder || options.reminderId);
     const reminderId = typeof options === 'object' ? options.reminderId : undefined;
     const missedCall = typeof options === 'object' && Boolean(options.missedCall) && !reminder;
@@ -231,7 +257,7 @@ export function createCallService(db: Db) {
     }
     if (reminder && !locked && !selected) throw new CallError(404, 'There is no pending reminder.');
     const session: Session = {
-      id: randomUUID(), line, lockKey, phoneHash, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
+      id: randomUUID(), line, lockKey, phoneHash, phone: typeof options === 'object' && options.phone, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
       unheard: 0, silences: 0, touched: now, reminder: selected,
     };
     sessions.set(session.id, session);
@@ -262,27 +288,45 @@ export function createCallService(db: Db) {
     return !!caller?.consent_spoken && (!session.reminder || (!!caller.consent_reminders && hasAccess(session.reminder)));
   }
 
-  function answer(session: Session, intent: AnswerIntent | 'summary' | 'court_info', repeat = false): Turn {
+  function answer(session: Session, intent: AnswerIntent | 'summary' | 'court_info', repeat = false, continuation = false): Turn {
     const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
     if (!speakAllowed(session) || !link) return reply(session, prompts.restricted);
     if (link.scope === 'next_date' && intent !== 'next_date') {
       return logged(session, repeat ? 'repeat' : intent, reply(session, prompts.limited, { answered: false }));
     }
     session.lastIntent = intent;
-    const result = intent === 'summary'
+    if (!continuation && !repeat) session.page = 0;
+    const result = session.phone && intent === 'next_date'
+      ? buildShortAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent })
+      : intent === 'summary'
       ? buildSummaryAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope })
       : intent === 'court_info'
         ? buildCourtInfoAnswer(db, link.caseId, link.scope)
         : buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent });
     session.lastFailure = result.reason;
-    return logged(session, repeat ? 'repeat' : intent, reply(session, result, {
+    let spoken = result;
+    if (session.phone && result.answered) {
+      const text = spokenPages(result.text);
+      const gloss = spokenPages(result.gloss);
+      const page = Math.min(session.page ?? 0, text.length - 1);
+      session.more = page + 1 < text.length;
+      spoken = {
+        ...result,
+        text: text[page] + (session.more ? ' और सुनने के लिए दो दबाइए।' : ''),
+        gloss: gloss[page] ?? result.gloss,
+      };
+    } else session.more = false;
+    return logged(session, repeat ? 'repeat' : intent, reply(session, spoken, {
       answered: result.answered, source: result.source,
-    }));
+    }), continuation);
   }
 
-  function logged(session: Session, intent: Intent, turn: Turn) {
-    db.prepare('INSERT INTO call_log (session_id, intent, answered, needed_repeat, ts) VALUES (?, ?, ?, ?, ?)')
-      .run(session.id, intent, Number(turn.answered ?? false), Number(intent === 'repeat'), nowIso(db));
+  function logged(session: Session, intent: Intent, turn: Turn, continuation = false) {
+    const question = !continuation && (intent === 'summary' || isQuestion(intent));
+    db.prepare(`INSERT INTO call_log (session_id, intent, answered, needed_repeat, ts, verified_answer, fallback_used, latency_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(session.id, intent, Number(turn.answered ?? false),
+      Number(intent === 'repeat' || intent === 'slower'), nowIso(db), question ? Number(!!turn.source && !!turn.answered) : null,
+      Number(!!session.usedFallback), session.inputStarted === undefined ? null : performance.now() - session.inputStarted);
     return { ...turn, intent };
   }
 
@@ -314,6 +358,10 @@ export function createCallService(db: Db) {
     session.link = link;
     session.stage = 'questions';
     if (session.reminder) return answer(session, 'next_date');
+    if (session.phone) {
+      const spoken = speakCaseNumber(link.label);
+      return reply(session, { text: `मामला ${spoken.hindi}। ${prompts.phoneMenu.text}`, gloss: prompts.phoneMenu.gloss });
+    }
     return reply(session, {
       text: `मामला ${link.label} खुल गया। ${prompts.menu.text}`,
       gloss: `Maamla ${link.label} khul gaya. ${prompts.menu.gloss}`,
@@ -402,7 +450,9 @@ export function createCallService(db: Db) {
       if (!entry) return logged(session, 'glossary', reply(session, prompts.glossaryUnknown, { answered: false }));
       return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss }, { answered: true }));
     }
-    if (intent === 'menu' || intent === 'affirm') return logged(session, intent, reply(session, prompts.menu, { answered: true }));
+    if (intent === 'menu' || intent === 'affirm') {
+      return logged(session, intent, reply(session, session.phone ? prompts.phoneMenu : prompts.menu, { answered: true }));
+    }
     if (intent === 'slower') {
       const target = session.lastIntent;
       if (target) {
@@ -432,12 +482,38 @@ export function createCallService(db: Db) {
     return logged(session, 'unknown', askAgain(session));
   }
 
-  function input(line: string, id: string, kind: Kind, value: string, confidence?: number, overrideIntent?: Intent): Turn {
+  function input(line: string, id: string, kind: Kind, value: string, confidence?: number, overrideIntent?: Intent, startedAt = performance.now()): Turn {
     const session = sessions.get(id);
     if (!session || session.line !== line || Date.now() - session.touched > expiry) {
       throw new CallError(404, 'This call has expired. Start a new call.');
     }
     session.touched = Date.now();
+    session.usedFallback = overrideIntent !== undefined;
+    session.inputStarted = startedAt;
+    if (session.phone && session.stage === 'questions' && session.lastIntent) {
+      if (kind === 'key' && value === '2' && session.more) {
+        session.page = (session.page ?? 0) + 1;
+        return answer(session, session.lastIntent, false, true);
+      }
+      if ((kind === 'key' && value === '6') || /^(?:source|source date|kab jaancha|कब ज[ााँ]*चा|स्रोत)[?। ]*$/iu.test(value.trim())) {
+        const link = session.link;
+        if (link && speakAllowed(session) && links(session.callerId!).some((item) => item.caseId === link.caseId)) {
+          const options = { caseId: link.caseId, role: link.role, scope: link.scope };
+          const source = session.lastIntent === 'summary' ? buildSummaryAnswer(db, options).source
+            : session.lastIntent === 'court_info' ? undefined
+            : buildAnswer(db, { ...options, intent: session.lastIntent }).source;
+          if (source) {
+            const date = describeDate(source.date);
+            const checked = describeDate(indiaDate(source.verifiedAt));
+            return reply(session, {
+              text: `रिकॉर्ड ${date.hindi} का है। इसे ${checked.hindi} को जाँचा गया।`,
+              gloss: `Record ${date.latin} ka hai. Ise ${checked.latin} ko jaancha gaya.`,
+            });
+          }
+        }
+        return reply(session, prompts.unsure);
+      }
+    }
     if (session.stage === 'ended') return reply(session, prompts.ended);
     const intent = overrideIntent ?? (kind === 'key' ? questions[value] ?? 'unknown' : detectIntent(value));
     if (kind === 'end' || (kind === 'key' && value === '#') || intent === 'end') {

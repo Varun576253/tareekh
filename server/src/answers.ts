@@ -269,8 +269,8 @@ export function buildAnswer(db: Db, options: {
     const terms = findGlossaryTermsInOrder(source.text);
     if (terms.length) {
       lines.push({
-        text: `किसी शब्द जैसे “${terms[0].labelHindi}” का मतलब पूछने के लिए उसका नाम बोलिए।`,
-        gloss: `Kisi shabd jaise “${terms[0].labelLatin}” ka matlab poochhne ke liye uska naam boliye.`,
+        text: `मतलब पूछने के लिए बोलिए, “${terms[0].labelHindi} का मतलब क्या है?”`,
+        gloss: `Matlab poochhne ke liye boliye, “${terms[0].labelLatin} ka matlab kya hai?”`,
       });
     }
   } else {

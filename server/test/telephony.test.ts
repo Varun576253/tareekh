@@ -12,6 +12,29 @@ import { createTelephony, type TelephonyAdapter } from '../src/telephony.js';
 
 afterEach(() => vi.unstubAllEnvs());
 
+it('keeps phone dates concise, explains the source on request and preserves borrowed-phone access', () => {
+  const db = openDatabase(':memory:');
+  try {
+    seedDatabase(db);
+    const calls = createCallService(db);
+    const turn = calls.start('phone-call', { phone: true, phoneHash: 'unknown-phone' });
+    expect(calls.input('phone-call', turn.sessionId, 'key', '1234').stage).toBe('pick');
+    calls.input('phone-call', turn.sessionId, 'key', '1');
+    const date = calls.input('phone-call', turn.sessionId, 'key', '1');
+    expect(date.gloss.match(/4 December/g)).toHaveLength(2);
+    expect(date.gloss).not.toContain('20 November');
+    expect(date.text.split(/\s+/u).length).toBeLessThan(30);
+    const source = calls.input('phone-call', turn.sessionId, 'key', '6');
+    expect(source.gloss).toContain('20 November');
+    const lastOrder = calls.input('phone-call', turn.sessionId, 'key', '2');
+    expect(lastOrder.text).toContain('दो दबाइए');
+    expect(calls.input('phone-call', turn.sessionId, 'key', '2').text).not.toBe(lastOrder.text);
+    expect(db.prepare('SELECT SUM(verified_answer) AS verified FROM call_log').get()).toMatchObject({ verified: 2 });
+  } finally {
+    db.close();
+  }
+});
+
 function carrier() {
   const placeReminder = vi.fn<TelephonyAdapter['placeReminder']>().mockResolvedValue({ accepted: true, reason: 'dispatched' });
   const placeMissedCallRingback = vi.fn<TelephonyAdapter['placeMissedCallRingback']>()

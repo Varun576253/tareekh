@@ -42,6 +42,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
   });
 
   router.post('/input', async (req, res) => {
+    const startedAt = performance.now();
     const { sessionId, kind, value = '', confidence } = req.body ?? {};
     if (typeof sessionId !== 'string' || !kinds.includes(kind) || typeof value !== 'string'
       || value.length > 400 || (confidence !== undefined && (
@@ -53,10 +54,11 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       const classified = await classifyUnknownIntent(trimmed);
       if (classified) override = classified.intent;
     }
-    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override));
+    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt));
   });
 
   router.post('/voice-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
+    const startedAt = performance.now();
     if (!authorizedWebhook(req)) return res.status(403).type('text/plain').send('Invalid telephony signature.');
 
     const line = String(req.body?.CallSid || callerLine(req));
@@ -77,12 +79,12 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
         if (classified) override = classified.intent;
       }
       const turn = !sessionId
-        ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash })
+        ? calls.start(line, { reminder: req.query.reminder === '1', reminderId, missedCall, phoneHash, phone: true })
         : digits
-          ? calls.input(line, sessionId, 'key', digits)
+          ? calls.input(line, sessionId, 'key', digits, undefined, undefined, startedAt)
           : speech
-            ? calls.input(line, sessionId, 'speech', speech, undefined, override)
-            : calls.input(line, sessionId, 'silence', '');
+            ? calls.input(line, sessionId, 'speech', speech, undefined, override, startedAt)
+            : calls.input(line, sessionId, 'silence', '', undefined, undefined, startedAt);
       const audioId = await ensureTurnAudio(turn.text, turn.pace ?? 0.9);
       const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, '') ?? '';
       const audioUrl = audioId ? `${base}/api/audio/${audioId}.wav` : undefined;

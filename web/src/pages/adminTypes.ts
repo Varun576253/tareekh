@@ -84,7 +84,10 @@ export interface AdminData {
     repeatTurns: number;
     totalSessions?: number;
     callbacksPer10Calls?: number;
-    reminderDeliveryRate?: number;
+    reminderDeliveryRate?: number | null;
+    verifiedAnswerRate?: number | null;
+    repeatRate?: number | null;
+    medianLatencyMs?: number | null;
     byIntent: { intent: string; count: number; answered: number }[];
   };
 }

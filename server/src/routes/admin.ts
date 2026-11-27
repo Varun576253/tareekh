@@ -113,9 +113,16 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       intent: string; count: number; answered: number;
     }[];
     const reminderStats = db.prepare(`SELECT
-      SUM(CASE WHEN status IN ('scheduled', 'sent') THEN 1 ELSE 0 END) AS totalActive,
-      SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS totalSent
+      COUNT(CASE WHEN delivery_state IN ('connected', 'failed') AND attempts > 0 THEN 1 END) AS totalActive,
+      COUNT(CASE WHEN delivery_state = 'connected' THEN 1 END) AS totalSent
       FROM reminders`).get() as { totalActive: number | null; totalSent: number | null };
+    const verified = db.prepare('SELECT COUNT(verified_answer) AS questions, SUM(verified_answer) AS grounded FROM call_log')
+      .get() as { questions: number; grounded: number | null };
+    const latency = db.prepare(`SELECT AVG(latency_ms) AS median FROM (
+      SELECT latency_ms FROM call_log WHERE latency_ms IS NOT NULL ORDER BY latency_ms
+      LIMIT 2 - (SELECT COUNT(latency_ms) % 2 FROM call_log)
+      OFFSET (SELECT MAX(0, (COUNT(latency_ms) - 1) / 2) FROM call_log)
+    )`).get() as { median: number | null };
     const callbackCount = (db.prepare('SELECT COUNT(*) AS count FROM callbacks').get() as { count: number }).count;
     const totalSessions = (db.prepare('SELECT COUNT(DISTINCT session_id) AS count FROM call_log').get() as { count: number }).count;
     res.json({
@@ -153,8 +160,11 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         ...summary,
         byIntent,
         totalSessions,
+        verifiedAnswerRate: verified.questions ? Math.round((verified.grounded ?? 0) / verified.questions * 100) : null,
+        repeatRate: summary.totalTurns ? Math.round(summary.repeatTurns / summary.totalTurns * 100) : null,
+        medianLatencyMs: latency.median === null ? null : Math.round(latency.median),
         callbacksPer10Calls: totalSessions ? Number(((callbackCount / totalSessions) * 10).toFixed(1)) : 0,
-        reminderDeliveryRate: reminderStats.totalActive ? Math.round(((reminderStats.totalSent ?? 0) / reminderStats.totalActive) * 100) : 0,
+        reminderDeliveryRate: reminderStats.totalActive ? Math.round(((reminderStats.totalSent ?? 0) / reminderStats.totalActive) * 100) : null,
       },
     });
   });

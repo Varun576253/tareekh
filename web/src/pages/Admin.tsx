@@ -135,7 +135,9 @@ export function Admin({ status }: { status: Status | null }) {
               <div><strong>{data.metrics.totalTurns}</strong><span>Call turns ({data.metrics.totalSessions ?? 0} calls)</span></div>
               <div><strong>{data.metrics.totalTurns ? `${Math.round((data.metrics.answeredTurns / data.metrics.totalTurns) * 100)}%` : '—'}</strong><span>Verified answer rate</span></div>
               <div><strong>{data.metrics.callbacksPer10Calls ?? 0}</strong><span>Callbacks / 10 calls</span></div>
-              <div><strong>{data.metrics.reminderDeliveryRate ?? 0}%</strong><span>Reminders dispatched</span></div>
+              <div><strong>{data.metrics.repeatRate == null ? '—' : `${data.metrics.repeatRate}%`}</strong><span>Repeat or slower rate</span></div>
+              <div><strong>{data.metrics.medianLatencyMs == null ? '—' : `${data.metrics.medianLatencyMs} ms`}</strong><span>Median server response</span></div>
+              <div><strong>{data.metrics.reminderDeliveryRate == null ? '—' : `${data.metrics.reminderDeliveryRate}%`}</strong><span>Carrier connection rate</span></div>
             </div>
             {!!data.metrics.byIntent.length && <div className="intent-chips">
               {data.metrics.byIntent.map(({ intent, count }) => <span className="admin-badge" key={intent}>{intent.replaceAll('_', ' ')}: {count}</span>)}

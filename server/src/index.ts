@@ -8,7 +8,8 @@ if (existsSync('.env')) process.loadEnvFile?.('.env');
 import { openDatabase } from './db.js';
 import { dispatchReminders } from './reminders.js';
 import { seedDatabase } from './seed.js';
-import { createCallService } from './session.js';
+import { ensureTurnAudio } from './audio.js';
+import { createCallService, fixedPhonePrompts } from './session.js';
 import { createTelephony } from './telephony.js';
 import { callRoutes } from './routes/call.js';
 import { adminRoutes } from './routes/admin.js';
@@ -21,6 +22,11 @@ const db = openDatabase();
 seedDatabase(db);
 const calls = createCallService(db);
 const telephony = createTelephony();
+if (telephony.status().status === 'configured') {
+  void (async () => {
+    for (const text of fixedPhonePrompts) await ensureTurnAudio(text);
+  })();
+}
 const app = express();
 const site = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 app.disable('x-powered-by');

@@ -95,7 +95,7 @@ export function renderVoiceXml(
   if (turn.dialNumber) {
     return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Dial>${escapeXml(turn.dialNumber)}</Dial></Response>`;
   }
-  if (turn.stage === 'ended' || turn.stage === 'locked') {
+  if (turn.stage === 'ended') {
     return `<?xml version="1.0" encoding="UTF-8"?><Response>${promptTag}<Hangup/></Response>`;
   }
   const gatherAttrs = turn.stage === 'pin'
