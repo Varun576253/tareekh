@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { dateMentioned, describeDate, parseDate, reminderTime } from '../src/dates.js';
 import { GLOSSARY_ENTRIES, lookupGlossaryTerm } from '../src/glossary.js';
 import { detectIntent, type Intent } from '../src/intents.js';
@@ -61,6 +62,18 @@ describe('Hindi and Hinglish intent recognition', () => {
   for (const [intent, variants] of Object.entries(utterances)) {
     it.each(variants)(intent + ' ← %s', (utterance) => expect(detectIntent(utterance)).toBe(intent));
   }
+
+  it('routes the synthetic speech prompts and observed recognition variants', () => {
+    const fixture: { reference: string; expected: Intent }[] =
+      JSON.parse(readFileSync(new URL('synthetic-speech-prompts.json', import.meta.url), 'utf8'));
+    expect(fixture).toHaveLength(40);
+    for (const { reference, expected } of fixture) expect(detectIntent(reference), reference).toBe(expected);
+    expect(detectIntent('तारीखिया का परी।')).toBe('next_date');
+    expect(detectIntent('खटौनी लावे का परी?')).toBe('documents');
+    expect(detectIntent('हम काका जमा करे का है?')).toBe('documents');
+    expect(detectIntent('हमका समझ में नहीं आवा।')).toBe('slower');
+    expect(detectIntent('हमका कोनो से बात करे का है।')).toBe('callback');
+  });
 });
 
 describe('PIN and case-choice recognition', () => {

@@ -1,0 +1,202 @@
+[
+  {
+    "language": "Awadhi",
+    "reference": "हमका कब जाय का है?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमार पेशी कब परी?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका कचहरी कब जाय पड़ी?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "अब हमार तारीख कब लागी?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमरे मुकदमे की अगली तारीख बतावा।",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "तारीखिया कब परी?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "मेरे केस की नेक्स्ट हियरिंग कब है?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "कोर्ट की नेक्स्ट डेट क्या है?",
+    "expected": "next_date"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "जज साहब ने का कहा?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "पिछली पेशी मा का भवा?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "जज साहब का कहिन?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "पिछलका आदेश मा का लिखा बा?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "लास्ट ऑर्डर में क्या लिखा था?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "पिछली हियरिंग में क्या हुआ था?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "पिछली बार जज ने क्या बोला?",
+    "expected": "last_order"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "कवन कागद लावे के बा?",
+    "expected": "documents"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "का का लइके जाई?",
+    "expected": "documents"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "खतौनी लावे का परी?",
+    "expected": "documents"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका का जमा करे का है?",
+    "expected": "documents"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "कौन से डॉक्यूमेंट्स लाने हैं?",
+    "expected": "documents"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "कौन से पेपर्स कोर्ट में देने हैं?",
+    "expected": "documents"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "क्या फाइल करना है?",
+    "expected": "documents"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका खुद जाए के परी?",
+    "expected": "attendance"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "का हमरे बिना वकील जा सकत हैं?",
+    "expected": "attendance"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका खुद कचहरी मा हाजिर होय का है?",
+    "expected": "attendance"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "क्या मुझे पर्सनली अपीयर होना है?",
+    "expected": "attendance"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "मेरा इन पर्सन आना जरूरी है क्या?",
+    "expected": "attendance"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "तनिक धीरे बतावा।",
+    "expected": "slower"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका समझ मा नाहीं आवा।",
+    "expected": "slower"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "जरा स्लो बोलिए।",
+    "expected": "slower"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "एक बार अउर बतावा।",
+    "expected": "repeat"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "प्लीज रिपीट करिए।",
+    "expected": "repeat"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमका कउनो से बात करे का है।",
+    "expected": "callback"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "मुझे किसी वॉलंटियर से बात करनी है।",
+    "expected": "callback"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमार मुकदमा कहाँ तक पहुँचा?",
+    "expected": "summary"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "केस की पूरी जानकारी सुनाइए।",
+    "expected": "summary"
+  },
+  {
+    "language": "Awadhi",
+    "reference": "हमार मुकदमा कौन अदालत मा है?",
+    "expected": "court_info"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "केस किस कोर्ट में है?",
+    "expected": "court_info"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "वारंट का मतलब क्या है?",
+    "expected": "glossary"
+  },
+  {
+    "language": "Hinglish",
+    "reference": "ओटीपी मांग रहे हैं।",
+    "expected": "safety_money"
+  }
+]
