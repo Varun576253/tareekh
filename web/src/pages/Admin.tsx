@@ -190,6 +190,8 @@ export function Admin({ status }: { status: Status | null }) {
 
     for (const order of data.orders) {
       if (!order.verified || !order.expiresAt) continue;
+      const hasActiveFacts = data.facts.some((f) => f.sourceOrderId === order.id && !f.supersededAt && f.status === 'approved');
+      if (!hasActiveFacts) continue;
       const expMs = Date.parse(order.expiresAt);
       if (Number.isFinite(expMs) && Number.isFinite(nowMs) && expMs - nowMs <= sevenDaysMs) {
         const c = caseMap.get(order.caseId);

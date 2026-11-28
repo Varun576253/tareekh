@@ -222,7 +222,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     if (kind === 'text' || kind === 'key' || kind === 'end') voiceRequested.current = false;
     setNotice('');
     setPending(true);
-    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '8': 'legal_aid', '9': 'repeat', '0': 'callback' };
+    const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '7': 'confirm_date', '8': 'legal_aid', '9': 'repeat', '0': 'callback' };
     const text = previous.stage === 'pin' ? t.privateEntered : kind === 'key' && previous.stage === 'questions' && value && keypadIntent[value]
       ? intentLabel(keypadIntent[value], language) : value;
     const meta = kind === 'speech'

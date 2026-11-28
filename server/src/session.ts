@@ -102,6 +102,12 @@ function parseLanguageSwitch(value: string): Language | undefined {
   if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:telugu|తెలుగు|तेलुगु|तेलुगू)$/iu.test(choice)) return 'te';
 }
 
+/** Checks whether input requests switching to a configured reply language. */
+export function isAllowedLanguageSwitch(value: string): boolean {
+  const switched = parseLanguageSwitch(value);
+  return Boolean(switched && allowedReplyLanguages().has(switched));
+}
+
 function isAwadhiPhrase(value: string): boolean {
   const normalized = value.normalize('NFC').toLowerCase().replace(/\u093c/gu, '');
   return /(?:हमका|हमरे|हमार|कागद|जाय\s*का|लाए\s*का|लइके|लागी|लागल|भयल|भईल|कहिस|कहिन|पिछलका|बतावा|कवन|कउन|नाहीं|के\s*परी|का\s*बा|होखे|hamka|humka|hamar|kagad|kaagad|jaay\s*ka|laye\s*ka|laave|bhayil|bhayal|kahis|batawa|kavan|pichhlaka)/iu.test(normalized);
@@ -689,7 +695,7 @@ export function createCallService(db: Db) {
 
   async function askCase(line: string, id: string, question: string, startedAt: number, confidence?: number) {
     if (!groqConfigured() || !question || question.length > 400 || parsePin(question)
-      || (confidence !== undefined && confidence < 0.55)) return;
+      || isAllowedLanguageSwitch(question) || (confidence !== undefined && confidence < 0.55)) return;
     const intent = detectIntent(question);
     if (!['unknown', 'next_date', 'last_order', 'documents', 'attendance', 'summary', 'court_info'].includes(intent)) return;
     const needsSynthesis = intent === 'unknown'

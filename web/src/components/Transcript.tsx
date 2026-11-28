@@ -41,7 +41,7 @@ export function Transcript({
   const keepFocus = useRef(false);
   const [showMore, setShowMore] = useState(false);
   const stage = call?.stage;
-  const promptLanguage = call?.language ?? language;
+  const promptLanguage = call?.language === 'en' || call?.language === 'hi' ? call.language : language;
   const promptCopy = copy[promptLanguage];
   const active = stage && stage !== 'ended';
   const privateEntry = stage === 'pin';
@@ -201,7 +201,7 @@ export function Transcript({
                   className="prompt-chip secondary-chip"
                   type="button"
                   disabled={pending}
-                  onClick={() => onSubmit(prompt)}
+                  onClick={() => { setShowMore(false); onSubmit(prompt); }}
                 >
                   {prompt}
                 </button>

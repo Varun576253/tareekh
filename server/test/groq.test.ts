@@ -60,6 +60,9 @@ it('routes free-form case questions through Groq only after PIN and case selecti
     expect(await input('key', '9')).toMatchObject({ answered: true, intent: 'repeat' });
     expect(await input('text', 'Did the plaintiff appear?')).toMatchObject({ answered: false });
     expect(requests).toHaveLength(4);
+    expect(await input('text', 'हिंदी')).toMatchObject({ stage: 'questions', language: 'hi' });
+    expect(await input('text', 'English')).toMatchObject({ stage: 'questions', language: 'en' });
+    expect(requests).toHaveLength(4);
     const stored = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(sessionId);
     expect(JSON.stringify(stored)).not.toContain(question);
   } finally {

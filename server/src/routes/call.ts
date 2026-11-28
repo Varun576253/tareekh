@@ -11,7 +11,7 @@ import { detectIntent } from '../intents.js';
 import { publishLiveTurn } from '../live.js';
 import { phoneSafeHindi } from '../numbers.js';
 import { transcribe } from '../sarvam.js';
-import { CallError, dialFailurePrompt, type CallService } from '../session.js';
+import { CallError, dialFailurePrompt, isAllowedLanguageSwitch, type CallService } from '../session.js';
 import {
   deleteTwilioRecording, fetchTwilioRecording, phoneSttMode,
   renderRejectXml, renderVoiceXml, verifyTwilioSignature, type TelephonyAdapter,
@@ -91,6 +91,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
     let override;
     let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
     if ((kind === 'speech' || kind === 'text') && calls.allowProvider(sessionId, callerLine(req))
+      && !isAllowedLanguageSwitch(trimmed)
       && (confidence === undefined || confidence >= 0.55) && detectIntent(trimmed) === 'unknown' && !cleanAlts?.some((alt) => detectIntent(alt) !== 'unknown')) {
       ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, callerLine(req), trimmed));
     }
@@ -143,7 +144,8 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       let override;
       let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
       const generated = sessionId && !digits && speech ? await calls.askCase(line, sessionId, speech, logicStart) : undefined;
-      if (!generated && sessionId && !digits && speech && calls.allowProvider(sessionId, line) && detectIntent(speech) === 'unknown') {
+      if (!generated && sessionId && !digits && speech && calls.allowProvider(sessionId, line)
+        && !isAllowedLanguageSwitch(speech) && detectIntent(speech) === 'unknown') {
         ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, line, speech));
       }
       const turn = generated ?? (!sessionId
