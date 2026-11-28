@@ -120,12 +120,25 @@ it('supports Kannada and Telugu post-PIN language selection and grounded replies
     teInput('1234');
     expect(teInput('తెలుగు', 'text')).toMatchObject({ stage: 'pick', language: 'te' });
     teInput('1');
-    expect(teInput('తదుపరి విచారణ తేదీ ఎప్పుడు?', 'speech')).toMatchObject({
+    const teNext = teInput('తదుపరి విచారణ తేదీ ఎప్పుడు?', 'speech');
+    expect(teNext).toMatchObject({
       language: 'te',
       answered: true,
       intent: 'next_date',
+      confirmableDate: true,
       text: expect.stringContaining('4 డిసెంబర్ 2026'),
     });
+    const confirmed = teInput('7');
+    expect(confirmed).toMatchObject({
+      language: 'te',
+      answered: true,
+      intent: 'confirm_date',
+      dateConfirmed: true,
+      confirmableDate: false,
+      text: expect.stringMatching(/[\u0C00-\u0C7F]/),
+    });
+    const reminderRow = db.prepare('SELECT confirmed_at FROM reminders WHERE caller_id = 1 AND case_id = 1').get() as { confirmed_at: string | null } | undefined;
+    expect(reminderRow?.confirmed_at).toBeTruthy();
     expect(teInput('What should I bring to court?', 'text')).toMatchObject({
       language: 'te',
       answered: true,

@@ -35,6 +35,8 @@ const hi = {
   voiceInput: 'आवाज़', keypadInput: 'कीपैड', textInput: 'लिखा गया',
   copyUpdate: 'सारांश कॉपी करें', copied: 'कॉपी हो गया', shareWhatsapp: 'WhatsApp', testAudio: 'आवाज़ जाँचें',
   testAudioPhrase: 'नमस्ते। तारीख़ आवाज़ जांच तैयार है।',
+  zeroKeyReady: 'बिना API कुंजी के मुख्य सेवा तैयार',
+  confirmDateBtn: 'हाँ, तारीख़ नोट कर ली',
   replyLanguage: 'जवाब की भाषा', micLanguage: 'बोलने की भाषा', autoDetect: 'अपने आप', sameAsReplies: 'जवाब की भाषा',
   skipContent: 'मुख्य भाग पर जाएँ', mainNav: 'मुख्य नेविगेशन',
   step1: '1. कॉल शुरू करें और PIN 1234 बोलें या दबाएँ',
@@ -99,6 +101,8 @@ const en: typeof hi = {
   voiceInput: 'Voice', keypadInput: 'Keypad', textInput: 'Typed',
   copyUpdate: 'Copy update', copied: 'Copied', shareWhatsapp: 'WhatsApp', testAudio: 'Test voice audio',
   testAudioPhrase: 'Hello. Tareekh voice check is ready.',
+  zeroKeyReady: 'Core dates & voice ready without keys',
+  confirmDateBtn: 'Confirm I noted this date',
   replyLanguage: 'Reply language', micLanguage: 'Microphone language', autoDetect: 'Auto-detect', sameAsReplies: 'Same as replies',
   skipContent: 'Skip to content', mainNav: 'Main navigation',
   step1: '1. Start call and say or dial PIN 1234',
@@ -163,6 +167,8 @@ const kn: typeof hi = {
   voiceInput: 'ಧ್ವನಿ', keypadInput: 'ಕೀಪ್ಯಾಡ್', textInput: 'ಟೈಪ್ ಮಾಡಿದ್ದು',
   copyUpdate: 'ವಿವರ ಕಾಪಿ ಮಾಡಿ', copied: 'ಕಾಪಿ ಆಯಿತು', shareWhatsapp: 'WhatsApp', testAudio: 'ಧ್ವನಿ ಪರೀಕ್ಷಿಸಿ',
   testAudioPhrase: 'ನಮಸ್ಕಾರ. ತಾರೀಖ್ ಧ್ವನಿ ಪರೀಕ್ಷೆ ಸಿದ್ಧವಾಗಿದೆ.',
+  zeroKeyReady: 'API ಕೀ ಇಲ್ಲದೆಯೇ ಮುಖ್ಯ ಸೇವೆ ಸಿದ್ಧ',
+  confirmDateBtn: 'ಹೌದು, ದಿನಾಂಕ ಗುರುತಿಸಿದ್ದೇನೆ',
   replyLanguage: 'ಉತ್ತರದ ಭಾಷೆ', micLanguage: 'ಮಾತನಾಡುವ ಭಾಷೆ', autoDetect: 'ಸ್ವಯಂ ಗುರುತಿಸಿ', sameAsReplies: 'ಉತ್ತರದ ಭಾಷೆಯೇ',
   skipContent: 'ಮುಖ್ಯ ಭಾಗಕ್ಕೆ ಹೋಗಿ', mainNav: 'ಮುಖ್ಯ ನ್ಯಾವಿಗೇಷನ್',
   step1: '1. ಕರೆ ಪ್ರಾರಂಭಿಸಿ ಮತ್ತು PIN 1234 ಹೇಳಿ ಅಥವಾ ಒತ್ತಿರಿ',
@@ -227,6 +233,8 @@ const te: typeof hi = {
   voiceInput: 'గొంతు', keypadInput: 'కీప్యాడ్', textInput: 'టైప్ చేసినది',
   copyUpdate: 'వివరం కాపీ చేయండి', copied: 'కాపీ అయింది', shareWhatsapp: 'WhatsApp', testAudio: 'వాయిస్ పరీక్షించండి',
   testAudioPhrase: 'నమస్కారం. తారీఖ్ వాయిస్ తనిఖీ సిద్ధంగా ఉంది.',
+  zeroKeyReady: 'API కీ లేకుండానే కోర్ సేవ సిద్ధం',
+  confirmDateBtn: 'అవును, తేదీ గుర్తుంచుకున్నాను',
   replyLanguage: 'సమాధానం భాష', micLanguage: 'మాట్లాడే భాష', autoDetect: 'స్వయంగా గుర్తించు', sameAsReplies: 'సమాధానాల భాషే',
   skipContent: 'ప్రధాన విభాగానికి వెళ్ళండి', mainNav: 'ప్రధాన నావిగేషన్',
   step1: '1. కాల్ ప్రారంభించి PIN 1234 చెప్పండి లేదా నొక్కండి',
@@ -279,6 +287,7 @@ export function intentLabel(intent: string, language: Language) {
     safety_money: { hi: 'सुरक्षा चेतावनी', en: 'Safety alert', kn: 'ಸುರಕ್ಷತಾ ಎಚ್ಚರಿಕೆ', te: 'భద్రతా హెచ్చరిక' },
     safety_threat: { hi: '112 आपात मदद', en: '112 Emergency', kn: '112 ತುರ್ತು ಸಹಾಯ', te: '112 అత్యవసర సహాయం' },
     affirm: { hi: 'विकल्प', en: 'Menu', kn: 'ಆಯ್ಕೆಗಳು', te: 'ఎంపికలు' },
+    confirm_date: { hi: 'तारीख़ पुष्टि', en: 'Date confirmed', kn: 'ದಿನಾಂಕ ದೃಢೀಕರಿಸಲಾಗಿದೆ', te: 'తేదీ నిర్ధారించబడింది' },
     slower: { hi: 'धीमी गति', en: 'Slow voice', kn: 'ನಿಧಾನ ಧ್ವನಿ', te: 'నెమ్మది ధ్వని' },
     record_question: { hi: 'केस रिकॉर्ड का सवाल', en: 'Case record question', kn: 'ಪ್ರಕರಣದ ದಾಖಲೆ ಪ್ರಶ್ನೆ', te: 'కేసు రికార్డు ప్రశ్న' },
     unknown: { hi: 'सवाल स्पष्ट नहीं', en: 'Question unclear', kn: 'ಪ್ರಶ್ನೆ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ', te: 'ప్రశ్న స్పష్టంగా లేదు' },
@@ -517,7 +526,11 @@ const adminHindi: Record<string, string> = {
   "Sign in as a volunteer to continue.": "आगे बढ़ने के लिए स्वयंसेवक के रूप में साइन इन करें।",
   "The volunteer password did not match.": "स्वयंसेवक का पासवर्ड सही नहीं था।",
   "Too many attempts. Try again in one minute.": "बहुत अधिक प्रयास हो गए। एक मिनट बाद फिर कोशिश करें।",
-  "Volunteer sign-in is busy. Try again shortly.": "स्वयंसेवक साइन-इन व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।"
+  "Volunteer sign-in is busy. Try again shortly.": "स्वयंसेवक साइन-इन व्यस्त है। थोड़ी देर बाद फिर कोशिश करें।",
+  "Confirmed by caller": "कॉल करने वाले ने पुष्टि की",
+  "Upload order file (.txt, .pdf, or photo)": "आदेश की फ़ाइल अपलोड करें (.txt, .pdf, या फ़ोटो)",
+  "Order text extracted from file. Verify before saving.": "फ़ाइल से आदेश का पाठ निकाला गया। सहेजने से पहले जाँचें।",
+  "Upload a valid order file up to 4 MB.": "4 MB तक की मान्य आदेश फ़ाइल अपलोड करें।"
 };
 
 const adminKannada: Record<string, string> = {
@@ -749,7 +762,11 @@ const adminKannada: Record<string, string> = {
   "Sign in as a volunteer to continue.": "ಮುಂದುವರಿಯಲು ಸ್ವಯಂಸೇವಕರಾಗಿ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
   "The volunteer password did not match.": "ಸ್ವಯಂಸೇವಕ ಪಾಸ್‌ವರ್ಡ್ ಹೊಂದಾಣಿಕೆಯಾಗಲಿಲ್ಲ.",
   "Too many attempts. Try again in one minute.": "ತುಂಬಾ ಪ್ರಯತ್ನಗಳಾಗಿವೆ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-  "Volunteer sign-in is busy. Try again shortly.": "ಸ್ವಯಂಸೇವಕ ಸೈನ್-ಇನ್ ಕಾರ್ಯನಿರತವಾಗಿದೆ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+  "Volunteer sign-in is busy. Try again shortly.": "ಸ್ವಯಂಸೇವಕ ಸೈನ್-ಇನ್ ಕಾರ್ಯನಿರತವಾಗಿದೆ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  "Confirmed by caller": "ಕರೆದಾರರು ದೃಢೀಕರಿಸಿದ್ದಾರೆ",
+  "Upload order file (.txt, .pdf, or photo)": "ಆದೇಶ ಫೈಲ್ ಅಪ್ಲೋಡ್ ಮಾಡಿ (.txt, .pdf, ಅಥವಾ ಫೋಟೋ)",
+  "Order text extracted from file. Verify before saving.": "ಫೈಲ್‌ನಿಂದ ಆದೇಶದ ಪಠ್ಯ ಪಡೆಯಲಾಗಿದೆ. ಉಳಿಸುವ ಮೊದಲು ಪರಿಶೀಲಿಸಿ.",
+  "Upload a valid order file up to 4 MB.": "4 MB ವರೆಗಿನ ಮಾನ್ಯ ಆದೇಶ ಫೈಲ್ ಅಪ್ಲೋಡ್ ಮಾಡಿ."
 };
 
 const adminTelugu: Record<string, string> = {
@@ -981,7 +998,11 @@ const adminTelugu: Record<string, string> = {
   "Sign in as a volunteer to continue.": "కొనసాగడానికి వాలంటీర్‌గా సైన్ ఇన్ చేయండి.",
   "The volunteer password did not match.": "వాలంటీర్ పాస్‌వర్డ్ సరిపోలలేదు.",
   "Too many attempts. Try again in one minute.": "చాలా ప్రయత్నాలు జరిగాయి. ఒక నిమిషం తర్వాత మళ్ళీ ప్రయత్నించండి.",
-  "Volunteer sign-in is busy. Try again shortly.": "వాలంటీర్ సైన్-ఇన్ బిజీగా ఉంది. కాసేపట్లో మళ్ళీ ప్రయత్నించండి."
+  "Volunteer sign-in is busy. Try again shortly.": "వాలంటీర్ సైన్-ఇన్ బిజీగా ఉంది. కాసేపట్లో మళ్ళీ ప్రయత్నించండి.",
+  "Confirmed by caller": "కాలర్ నిర్ధారించారు",
+  "Upload order file (.txt, .pdf, or photo)": "ఉత్తర్వు ఫైల్ అప్‌లోడ్ చేయండి (.txt, .pdf, లేదా ఫోటో)",
+  "Order text extracted from file. Verify before saving.": "ఫైల్ నుండి ఉత్తర్వు పాఠ్యం సేకరించబడింది. సేవ్ చేసే ముందు తనిఖీ చేయండి.",
+  "Upload a valid order file up to 4 MB.": "4 MB వరకు చెల్లుబాటు అయ్యే ఉత్తర్వు ఫైల్‌ను అప్‌లోడ్ చేయండి."
 };
 
 const adminMaps: Partial<Record<Language, Record<string, string>>> = {

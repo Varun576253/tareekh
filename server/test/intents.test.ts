@@ -58,6 +58,7 @@ const utterances: Record<Intent, string[]> = {
     'what should i do?', 'kya hoga agar main nahi gayi', 'क्या होगा अगर मैं नहीं आई?', 'vakil ka number',
   ],
   menu: ['menu', 'options', 'क्या पूछ सकते हैं?', 'विकल्प बताओ', 'kya pooch sakte hain', 'ಆಯ್ಕೆಗಳು', 'ఎంపికలు'],
+  confirm_date: ['confirm date', 'noted the date', 'तारीख़ नोट कर ली', 'ದಿನಾಂಕ ಗುರುತಿಸಿದ್ದೇನೆ', 'తేదీ గుర్తుంచుకున్నాను'],
   unknown: ['namaste', 'hello hello', '', 'mera gaon biswan hai', 'weather in Sitapur', 'theek hai'],
 };
 

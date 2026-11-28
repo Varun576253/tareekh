@@ -37,6 +37,8 @@ export interface CallReply {
   gloss: string;
   intent?: string;
   answered?: boolean;
+  confirmableDate?: boolean;
+  dateConfirmed?: boolean;
   pace?: number;
   caseLabel?: string;
   court?: string;

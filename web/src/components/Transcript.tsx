@@ -89,6 +89,13 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
         </div>}
+        {stage === 'questions' && call?.confirmableDate && !call?.dateConfirmed && (
+          <div className="case-buttons">
+            <button className="button secondary-button" type="button" data-testid="confirm-date" disabled={pending} onClick={() => onPick(7)}>
+              <Icon name="check" size={16} />{t.confirmDateBtn}
+            </button>
+          </div>
+        )}
         {stage === 'questions' && <div className="prompt-chips" role="group" lang={promptLanguage} aria-label={promptCopy.sayOrTap}>
           <span className="prompt-chips-label">{promptCopy.sayOrTap}:</span>
           {promptCopy.quickPrompts.map((prompt) => (

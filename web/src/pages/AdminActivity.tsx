@@ -62,6 +62,7 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
           <td>{formatDate(row.hearingDate)}</td>
           <td>{formatDate(row.scheduledFor, 'en', true)}</td>
           <td><StatusBadge status={row.status} />{row.deliveryNote ? <small className="delivery-note"> · {t(row.deliveryNote)}</small> : null}
+            {row.confirmedAt ? <small className="delivery-note" data-testid={`reminder-confirmed-${row.id}`}> · ✓ {t("Confirmed by caller")} · {formatDate(row.confirmedAt, 'en', true)}</small> : null}
             {!!row.attemptHistory?.length && <ul>
               {row.attemptHistory.map(({ attempt, startedAt, result }) =>
                 <li key={attempt}><small>{t("Attempt")} {attempt} · {formatDate(startedAt, 'en', true)} · {t(result === 'pending' ? "Awaiting carrier result" : result)}</small></li>)}

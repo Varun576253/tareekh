@@ -159,7 +159,7 @@
         <span class="kicker">Build for Bharat · Round 2</span>
         <h1 id="title-1">Tareekh</h1>
         <p class="cover-subtitle">Your court date, explained in a phone call.</p>
-        <p class="cover-desc">A Hindi voice service for civil litigants in Sitapur, grounded in volunteer-reviewed court records.</p>
+        <p class="cover-desc">A multi-lingual (Hindi, English, Kannada, Telugu) voice service for civil litigants, grounded in volunteer-reviewed court records.</p>
         <div class="cover-tags"><span class="label">Team Skill Issue</span><span class="label">Public infrastructure and civic services</span></div>
       </div>
       <div class="call-sample" aria-label="Example call with a synthetic case">
@@ -168,7 +168,7 @@
           <p class="sent">“Agli tareekh kab hai?”</p>
           <p class="received"><strong>4 December 2026, Shukravaar</strong>20 November ka aadesh. Ise 26 November ko jaancha gaya.</p>
         </div>
-        <div class="call-meta"><span>Hindi voice</span><span>Synthetic example</span></div>
+        <div class="call-meta"><span>4-language voice</span><span>Synthetic example</span></div>
       </div>
     </div>
     <footer class="foot"><span>Scaler × Wispr Flow</span><span>01 / 12</span></footer>
@@ -214,10 +214,10 @@
     <div class="grid four flow">
       <div class="card"><span class="flow-num">1</span><h3>Enter a private PIN</h3><p>Speak four digits or use the keypad.</p></div>
       <div class="card"><span class="flow-num">2</span><h3>Choose the case</h3><p>When two or more cases are linked, say which one.</p></div>
-      <div class="card"><span class="flow-num">3</span><h3>Ask in Hindi</h3><p>Hear the date, last order, documents, or attendance direction.</p></div>
-      <div class="card"><span class="flow-num">4</span><h3>Repeat or get help</h3><p>Say “dobara” or request a volunteer callback.</p></div>
+      <div class="card"><span class="flow-num">3</span><h3>Ask in your language</h3><p>Hear the date, last order, documents, or attendance in Hindi, English, Kannada, or Telugu.</p></div>
+      <div class="card"><span class="flow-num">4</span><h3>Confirm or get help</h3><p>Confirm you noted the date (key 7), repeat, or request a volunteer callback.</p></div>
     </div>
-    <p class="keyline"><strong>Keypad fallback</strong> &nbsp; 1 Next date &nbsp;·&nbsp; 2 Last order &nbsp;·&nbsp; 3 Documents &nbsp;·&nbsp; 4 Attendance &nbsp;·&nbsp; 5 Full brief &nbsp;·&nbsp; 8 15100 Aid &nbsp;·&nbsp; 9 Repeat &nbsp;·&nbsp; 0 Callback &nbsp;·&nbsp; # End</p>
+    <p class="keyline"><strong>Keypad fallback</strong> &nbsp; 1 Next date &nbsp;·&nbsp; 2 Last order &nbsp;·&nbsp; 3 Documents &nbsp;·&nbsp; 4 Attendance &nbsp;·&nbsp; 5 Full brief &nbsp;·&nbsp; 7 Confirm date &nbsp;·&nbsp; 8 15100 Aid &nbsp;·&nbsp; 9 Repeat &nbsp;·&nbsp; 0 Callback &nbsp;·&nbsp; # End</p>
     <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>04 / 12</span></footer>
   </section>
 
@@ -290,7 +290,7 @@
       <thead><tr><th scope="col">Dependency</th><th scope="col">Risk</th><th scope="col">Response</th></tr></thead>
       <tbody>
         <tr><td>Web Speech</td><td>Mic blocked, background noise or a misheard phrase</td><td>Clarify or repeat. Offer keypad and typed input in the simulator.</td></tr>
-        <tr><td>Optional Sarvam speech</td><td>Key missing or speech request fails</td><td>Use browser speech or the simulator’s on-screen input.</td></tr>
+        <tr><td>Optional Groq / Sarvam AI</td><td>Keys missing, rate-limited or network slow</td><td>Deterministic verified answers and browser speech work locally with zero keys.</td></tr>
         <tr><td>Telephony provider</td><td>Unconfigured adapter or delivery failure</td><td>Use simulated reminders today. In a pilot, track delivery failures and retry only within consent and call-hour limits.</td></tr>
         <tr><td>Review volunteers</td><td>Review or callback queue grows</td><td>Cap enrolment to available reviewers and measure callback turnaround.</td></tr>
         <tr><td>Court records</td><td>Order unavailable, past review expiry or competing dates</td><td>Hold the affected answer and request human verification.</td></tr>
@@ -324,8 +324,8 @@
     </div>
     <div class="grid three" style="margin-top: 30px">
       <div class="card"><h3>30 synthetic scenarios</h3><p>Zero critical factual errors in the grounding evaluation.</p></div>
-      <div class="card"><h3>249 automated tests</h3><p>Coverage includes Hindi, Hinglish, Awadhi, safety, and call routing.</p></div>
-      <div class="card"><h3>Listener checks</h3><p>Measure hearing-date and document recall by asking participants to explain what they heard.</p></div>
+      <div class="card"><h3>290 automated tests</h3><p>Coverage includes 4 languages, Hinglish, Awadhi, Groq grounding, safety, and call routing.</p></div>
+      <div class="card"><h3>Closed-loop confirmation</h3><p>Callers confirm they noted the hearing date, logging confirmation back to the volunteer queue.</p></div>
     </div>
     <footer class="foot"><span>Tareekh · Team Skill Issue</span><span>11 / 12</span></footer>
   </section>
@@ -343,7 +343,7 @@
         <span class="caps">Try the browser prototype</span>
         <p>Includes 12 synthetic cases, the call simulator, and the volunteer console. The telephony adapter is unconfigured and the prototype uses manually reviewed demo records.</p>
         <code>docker compose up</code>
-        <p class="small" style="margin-bottom: 0"><a href="http://localhost:8080">localhost:8080</a> · English and Hindi simulator</p>
+        <p class="small" style="margin-bottom: 0"><a href="http://localhost:8080">localhost:8080</a> · Hindi, English, Kannada &amp; Telugu simulator</p>
       </div>
     </div>
     <footer class="foot"><span>Scaler × Wispr Flow</span><span>12 / 12</span></footer>

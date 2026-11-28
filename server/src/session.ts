@@ -48,6 +48,7 @@ interface Session {
   lastText?: string;
   lastFailure?: string;
   callbackRequested?: boolean;
+  confirmedCaseId?: number;
 }
 
 interface Turn extends Prompt {
@@ -56,6 +57,8 @@ interface Turn extends Prompt {
   stage: Stage;
   intent?: Intent;
   answered?: boolean;
+  confirmableDate?: boolean;
+  dateConfirmed?: boolean;
   pace?: number;
   caseLabel?: string;
   court?: string;
@@ -202,6 +205,13 @@ const prompts = {
     text: 'धन्यवाद। कॉल समाप्त हो गई है।',
     gloss: 'Dhanyavaad. Call samaapt ho gayi hai.',
   },
+  dateConfirmed: {
+    english: 'Thank you. We recorded that you noted your hearing date. Ask another question or hang up when done.',
+    kannada: 'ಧನ್ಯವಾದ. ನೀವು ವಿಚಾರಣಾ ದಿನಾಂಕವನ್ನು ಗುರುತಿಸಿದ್ದೀರಿ ಎಂದು ದಾಖಲಿಸಲಾಗಿದೆ. ಬೇರೆ ಪ್ರಶ್ನೆ ಕೇಳಿ ಅಥವಾ ಕರೆ ಮುಗಿಸಿ.',
+    telugu: 'ధన్యవాదాలు. మీరు విచారణ తేదీని గుర్తుంచుకున్నారని నమోదు చేయబడింది. మరో ప్రశ్న అడగండి లేదా కాల్ ముగించండి.',
+    text: 'धन्यवाद। हमने दर्ज कर लिया है कि आपने सुनवाई की तारीख़ नोट कर ली है। आप कोई और सवाल पूछ सकते हैं या कॉल बंद करने के लिए हैश दबाइए।',
+    gloss: 'Dhanyavaad. Humne darj kar liya hai ki aapne sunwai ki tareekh note kar li hai. Aap koi aur sawaal poochh sakte hain.',
+  },
 };
 
 const phoneAdvice: Prompt = {
@@ -232,7 +242,7 @@ export const dialFailurePrompt: Prompt = {
 
 const questions: Record<string, Intent> = {
   '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
-  '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
+  '7': 'confirm_date', '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
 };
 export const fixedPhonePrompts = [
   ...[...Object.values(prompts), phoneAdvice, legalAidConnect, phoneSafetyThreat, dialFailurePrompt]
@@ -465,8 +475,10 @@ export function createCallService(db: Db) {
         gloss: gloss[page] ?? result.gloss,
       };
     } else session.more = false;
+    const confirmableDate = Boolean(result.answered && (intent === 'next_date' || intent === 'summary')
+      && session.confirmedCaseId !== link.caseId && getVerifiedNextDate(db, link.caseId, nowIso(db)).ok);
     return logged(session, repeat ? 'repeat' : intent, reply(session, spoken, {
-      answered: result.answered, source: result.source,
+      answered: result.answered, source: result.source, confirmableDate,
     }), continuation);
   }
 
@@ -703,7 +715,8 @@ export function createCallService(db: Db) {
     const text = result.text + (result.partial ? partialSuffix : '');
     const prompt = { text, gloss: text, english: text, kannada: text, telugu: text };
     generatedTurns.set(session, { history: [...history, { question, answer: result.text }].slice(-3), evidence: snapshot, prompt, source: result.source });
-    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: result.source }));
+    const confirmableDate = session.confirmedCaseId !== live.caseId && getVerifiedNextDate(db, live.caseId, nowIso(db)).ok;
+    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: result.source, confirmableDate }));
   }
 
   function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {
@@ -715,13 +728,32 @@ export function createCallService(db: Db) {
     session.more = false;
     session.lastFailure = result.reason;
     openTurns.set(session, { question, topics });
+    const confirmableDate = Boolean(result.answered && session.confirmedCaseId !== link.caseId && getVerifiedNextDate(db, link.caseId, nowIso(db)).ok);
     return logged(session, mode === 'open' ? 'record_question' : mode, reply(session, result, {
-      answered: result.answered, source: result.source, pace: mode === 'slower' ? 0.75 : undefined,
+      answered: result.answered, source: result.source, pace: mode === 'slower' ? 0.75 : undefined, confirmableDate,
+    }));
+  }
+
+  function confirmHearingDate(session: Session) {
+    const link = session.callerId !== undefined
+      ? links(session.callerId).find((item) => item.caseId === session.link?.caseId)
+      : undefined;
+    if (!speakAllowed(session) || !link) return reply(session, prompts.restricted);
+    const verifiedDate = getVerifiedNextDate(db, link.caseId, nowIso(db));
+    if (!verifiedDate.ok) return logged(session, 'confirm_date', reply(session, noCaseAnswer, { answered: false }));
+    const confirmedAt = nowIso(db);
+    db.prepare(`UPDATE reminders SET confirmed_at = ?
+      WHERE id = (SELECT id FROM reminders WHERE caller_id = ? AND case_id = ? AND status <> 'cancelled' ORDER BY id DESC LIMIT 1)`)
+      .run(confirmedAt, session.callerId!, link.caseId);
+    session.confirmedCaseId = link.caseId;
+    return logged(session, 'confirm_date', reply(session, prompts.dateConfirmed, {
+      answered: true, dateConfirmed: true, confirmableDate: false,
     }));
   }
 
   function resolveIntent(session: Session, intent: Intent, rawValue = '') {
     if (intent === 'callback') return callback(session);
+    if (intent === 'confirm_date') return confirmHearingDate(session);
     if (intent === 'safety_money') return logged(session, 'safety_money', reply(session, prompts.safetyMoney, { answered: true }));
     if (intent === 'safety_threat') {
       const prompt = session.phone ? phoneSafetyThreat : prompts.safetyThreat;

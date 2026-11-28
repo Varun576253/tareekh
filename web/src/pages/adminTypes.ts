@@ -57,6 +57,7 @@ export interface Reminder {
   attempts?: number;
   attemptHistory?: { attempt: number; startedAt: string; result: string }[];
   deliveryNote?: string;
+  confirmedAt?: string;
 }
 
 export interface Callback {
@@ -101,7 +102,7 @@ export interface AdminData {
   };
 }
 
-export type AdminMutationResult = { id?: number; triggered?: number };
+export type AdminMutationResult = { id?: number; triggered?: number; text?: string };
 export type AdminMutation = (path: string, method: string, body: object | undefined, success: string | ((data: AdminMutationResult) => string)) => Promise<AdminMutationResult | false>;
 
 export const factNames: Record<FactKind, string> = { next_date: 'Hearing date', direction: 'Previous order summary', document: 'Document direction', attendance: 'Personal attendance' };

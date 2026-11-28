@@ -16,6 +16,7 @@ export type Intent =
   | 'end'
   | 'advice'
   | 'menu'
+  | 'confirm_date'
   | 'record_question'
   | 'unknown';
 
@@ -35,6 +36,7 @@ const patterns: [Exclude<Intent, 'unknown'>, RegExp][] = [
   ['documents', /(?:\b(?:kya|ka|kaunse|kaunsa|kavan|kaun\s+se|kaun\s+sa|kons[eia]|kon\s+s[eia])\s+(?:kya\s+)?(?:laana|lana|laave|laye\s*ka|le\s*aawe|lekar|le\s+kar|leke|le jana|kaagaz|kagaz|kagaj|kaagaj|kaagad|kagad|paper|document|dastaavez|dastavez|jama)|\b(?:documents?|papers?|certified copy|khatauni|kagaz|kagaj|kaagaz|kaagad|kagad|dastavez|directions?|instructions?)\b|what (?:do i|should i|to) (?:bring|file|take)|(?:कौन|कवन|कउन|का)\s*(?:सा|सी|से)?\s*(?:कागज|कागज़|कागद|दस्तावेज|पेपर|नकल|लाए\s*का|लावे\s*का)|क्या\s*(?:लाना|लानी|लाए\s*का|लावे|ले जाना|ले\s*कर|लेके|जमा करना)|कागज|कागज़|कागद|कागजात|दस्तावेज|खतौनी|पेपर|दाखिल|(?:नकल|लानी)\s*(?:कौन|क्या|है))|(?:(?:का|क्या)(?:\s*का)?\s*(?:लइके\s*जाई|लेके\s*जाई|जमा\s*कर(?:ना|े|ें)|फाइल\s*करना)|डॉक्?यूमेंट्स?|खटौनी\s*लाव)|(?:ದಾಖಲೆ|ಏನು\s*ತರಬೇಕು|ಪತ್ರಗಳು|పత్రాలు|ఏమి\s*తీసుకురావాలి|కాగితాలు)/u],
   ['attendance', /(?:\b(?:khud|svayam|swayam|personally|in person|personal attendance|hazir|haazir|hajir|upasthit|present myself)\b|\b(?:haaziri|haziri|hajiri)\b.*?(?:zaroori|jaruri|anivarya|hai)|\b(?:jana|jaana|aana|an[aā])\s+(?:zaroori|jaruri|padega|hai mujhe|hai kya|ke pari)|(?:mujhe|mjhe|hamka|humka)\s+(?:khud\s+)?(?:jana|jaana|jaye|jaay|aana)\s+(?:hai|hoga|padega|ke pari)|need\s+to\s+(?:go|attend|appear)|do i (?:have|need) to (?:go|attend|appear)|must i (?:go|attend|appear)|खुद|स्वयं|हाजिर|उपस्थित|(?:जाना|आना|जाए|जाय)\s*(?:है|पडेगा|के परी|जरूरी)|हाजिरी|अनिवार्य)|(?:पर्सनली\s*(?:अपीयर|हाजिर)|(?:हमरे|हमारे|मेरे)\s*बिना\s*वकील\s*जा)|(?:ಸ್ವತಃ\s*ಹಾಜರಾಗ|ಖುದ್ದಾಗಿ\s*ಬರಬೇಕಾ|ಹಾಜರು|స్వయంగా\s*హాజరు|నేను\s*వెళ్ళాలా|హాజరు\s*కావాలా)/u],
   ['last_order', /(?:\b(?:pichh?l[iae]|peechhli|pichali|pichale|pichli|pichhlaka)\s+(?:bar|baar|sunwai|peshi|date|tareekh|order|aadesh)|\blast\s+(?:court\s+)?(?:hearing|order|date)|\bprevious\s+(?:hearing|order|date)|\bkya\s+(?:hua|huwa|howa|huva|bhayil|bhayal)(?:\s+tha)?|\bwhat\s+happened|(?:order|aadesh)\s+(?:mein|me|mai)\s+kya|(?:jaj|judge)\s*(?:saahab|sahab|ji)?\s*ne\s*(?:kya|ka)\s*(?:kaha|kahis|bola|likha)|पिछल[ाीे](?:का)?\s*(?:बार|सुनवाई|पेशी|आदेश|ऑर्डर|फैसला|तारीख)|(?:क्या|का)\s*(?:हुआ|भयल|भईल|कहा|कहिस|लिखा था)|(?:जज|साहब)\s*ने\s*(?:क्या|का)\s*(?:कहा|कहिस)|(?:आदेश|ऑर्डर)\s*में\s*(?:क्या|का)|पिछला\s+order|last\s+सुनवाई)|(?:पिछलका\s*(?:बार|सुनवाई|पेशी|आदेश|ऑर्डर)|जज\s*(?:साहब\s*)?(?:ने\s*)?(?:क्या|का)\s*(?:कहा|कहिस|कहिन|बोला)|(?:आदेश|ऑर्डर)\s*मा\s*(?:क्या|का))|(?:ಹಿಂದಿನ\s*(?:ವಿಚಾರಣೆ|ಆದೇಶ)|ಕಳೆದ\s*ಬಾರಿ\s*ಏನಾಯಿತು|(?:క్రితం|గత|గతంలో)\s*(?:విచారణ|ఆదేశం|ఏం\s*జరిగింది|ఏమైంది))/u],
+  ['confirm_date', /(?:confirm\s*date|date\s*confirmed|noted\s*(?:the\s*)?date|तारीख़?\s*नोट|नोट\s*कर\s*ल[ाी]|ದಿನಾಂಕ\s*(?:ಗುರುತಿಸ|ದೃಢೀಕರಿಸ)|తేదీ\s*(?:గుర్తుంచు|నిర్ధారించ))/u],
   ['affirm', /^(?:ji\s*haan|haan\s*ji|haan|han|yes|जी\s*हाँ|हाँ\s*जी|हाँ|हां)$/u],
   ['next_date', /^(?:tareekh|taarikh|tarikh|tarik|taalikh|peshi|date|तारीख|तारिक|तालीख|पेशी|डेट)$/u],
 ];

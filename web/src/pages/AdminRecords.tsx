@@ -1,5 +1,5 @@
 import { useAdminText } from '../i18n';
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminCase, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
@@ -210,18 +210,45 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
 function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data: AdminData; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
   const [chosenOrder, setChosenOrder] = useState<number>();
+  const [orderText, setOrderText] = useState('');
   const orders = data.orders.filter((order) => order.caseId === current.id).sort((a, b) => b.id - a.id);
   const order = orders.find(({ id }) => id === chosenOrder) ?? orders[0];
   const facts = data.facts.filter((fact) => fact.caseId === current.id);
   const hearingDates = facts.filter((fact) => fact.kind === 'next_date' && fact.status === 'approved' && !fact.supersededAt);
   const pendingFacts = facts.filter((fact) => fact.sourceOrderId === order?.id && fact.status === 'pending');
 
+  async function readOrderFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 4_000_000) {
+      setOrderText('');
+      void mutate('/extract-order-file', 'POST', { contentBase64: '' }, t("Upload a valid order file up to 4 MB."));
+      return;
+    }
+    if (file.type === 'text/plain' || file.name.toLowerCase().endsWith('.txt')) {
+      setOrderText((await file.text()).trim().slice(0, 8000));
+      return;
+    }
+    const contentBase64 = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+    const result = await mutate('/extract-order-file', 'POST', {
+      name: file.name, mimeType: file.type, contentBase64,
+    }, t("Order text extracted from file. Verify before saving."));
+    if (result && result.text) setOrderText(result.text);
+  }
+
   async function addOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    if (await mutate('/orders', 'POST', { caseId: current.id, orderDate: fields.get('orderDate'), rawText: fields.get('rawText') }, 'Order saved for review. Add facts before approving.')) {
+    if (await mutate('/orders', 'POST', { caseId: current.id, orderDate: fields.get('orderDate'), rawText: orderText }, 'Order saved for review. Add facts before approving.')) {
       form.reset();
+      setOrderText('');
       setChosenOrder(undefined);
     }
   }
@@ -264,7 +291,8 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
           <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="document" /></span><div><h2 id="new-order-heading">{t("Add a court order")}</h2><p>{t("Paste the source text before writing facts.")}</p></div></div>
           <form key={current.id} className="admin-form" onSubmit={(event) => void addOrder(event)}>
             <label>{t("Order date")}<input required name="orderDate" type="date" data-testid="order-date" /></label>
-            <label>{t("Order text")}<textarea required name="rawText" rows={5} maxLength={8000} placeholder={t("Paste the court order verbatim.")} data-testid="order-text" /></label>
+            <label>{t("Upload order file (.txt, .pdf, or photo)")}<input type="file" accept=".txt,.html,.pdf,image/png,image/jpeg,image/webp" disabled={busy} data-testid="order-file-input" onChange={(event) => void readOrderFile(event)} /></label>
+            <label>{t("Order text")}<textarea required name="rawText" rows={5} maxLength={8000} value={orderText} onChange={(event) => setOrderText(event.target.value)} placeholder={t("Paste the court order verbatim.")} data-testid="order-text" /></label>
             <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-order"><Icon name="plus" size={17} />{t("Save order for review")}</button>
           </form>
         </section>
