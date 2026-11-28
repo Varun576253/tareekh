@@ -14,13 +14,21 @@ const browserVoiceFor = (language: Language) => {
     ?? voices.find((voice) => voice.lang.toLowerCase().startsWith(language + '-'));
 };
 
-export function speak(text: string, done: () => void, sarvamSession?: string, pace = 0.9, language: Language = 'hi') {
+export function speak(
+  text: string,
+  done: () => void,
+  sarvamSession?: string,
+  pace = 0.9,
+  language: Language = 'hi',
+  fallbackText?: string,
+) {
   const safePace = Math.min(1.15, Math.max(0.65, pace));
   const controller = new AbortController();
   let ended = false;
   let audio: HTMLAudioElement | undefined;
   let objectUrl: string | undefined;
   let utterance: SpeechSynthesisUtterance | undefined;
+  let speakDelay: number | undefined;
   const timer = window.setTimeout(finish, Math.min(40000, Math.max(9000, text.length * Math.round(160 / safePace))));
 
   function releaseAudio() {
@@ -34,6 +42,7 @@ export function speak(text: string, done: () => void, sarvamSession?: string, pa
     if (ended) return;
     ended = true;
     window.clearTimeout(timer);
+    if (speakDelay !== undefined) window.clearTimeout(speakDelay);
     controller.abort();
     releaseAudio();
     done();
@@ -42,14 +51,24 @@ export function speak(text: string, done: () => void, sarvamSession?: string, pa
   function browserVoice() {
     if (ended) return;
     if (!('speechSynthesis' in window)) { queueMicrotask(finish); return; }
-    utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = bcp47[language] ?? 'hi-IN';
+    const nativeVoice = browserVoiceFor(language);
+    // Windows often lacks hi-IN voices; English/US voices stay silent on Devanagari, so speak the Roman gloss via en-IN instead.
+    const useGloss = !nativeVoice && language !== 'en' && Boolean(fallbackText && fallbackText !== text && /[a-z]/i.test(fallbackText));
+    utterance = new SpeechSynthesisUtterance(useGloss ? fallbackText! : text);
+    utterance.lang = useGloss ? 'en-IN' : (bcp47[language] ?? 'hi-IN');
     utterance.rate = safePace;
-    utterance.voice = browserVoiceFor(language) ?? null;
+    utterance.voice = (useGloss ? browserVoiceFor('en') : nativeVoice) ?? null;
     utterance.onend = finish;
     utterance.onerror = finish;
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utterance);
+    const synth = window.speechSynthesis;
+    const busy = synth.speaking || synth.pending;
+    if (busy) synth.cancel();
+    const startUtterance = () => {
+      speakDelay = undefined;
+      if (!ended && utterance) synth.speak(utterance);
+    };
+    if (busy) speakDelay = window.setTimeout(startUtterance, 40);
+    else startUtterance();
   }
 
   if (sarvamSession) {
@@ -74,6 +93,7 @@ export function speak(text: string, done: () => void, sarvamSession?: string, pa
   return () => {
     ended = true;
     window.clearTimeout(timer);
+    if (speakDelay !== undefined) window.clearTimeout(speakDelay);
     controller.abort();
     releaseAudio();
     if (utterance) window.speechSynthesis.cancel();

@@ -147,7 +147,7 @@ export function CallSimulator({ language, status }: { language: Language; status
       playback.current = null;
       setSpeaking(false);
       listen(reply);
-    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined, pace, reply.language);
+    }, sarvam && reply.stage === 'questions' ? reply.sessionId : undefined, pace, reply.language, reply.gloss);
   }
 
   function showReply(reply: CallReply, userTurn?: Turn) {
