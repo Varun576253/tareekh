@@ -131,6 +131,8 @@ export function Transcript({
                 language={turn.language ?? language}
                 readOnly={readOnly}
                 disabled={pending}
+                dateConfirmed={call?.dateConfirmed}
+                onConfirmDate={call?.confirmableDate && !call?.dateConfirmed ? () => onPick(7) : undefined}
                 onAsk={(prompt) => onSubmit(prompt)}
               />
             )}

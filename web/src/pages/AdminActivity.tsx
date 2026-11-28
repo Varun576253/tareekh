@@ -128,6 +128,7 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
                     <td>
                       <StatusBadge status={row.status} />
                       {row.deliveryNote ? <small className="delivery-note"> · {t(row.deliveryNote)}</small> : null}
+                      {row.confirmedAt ? <small className="delivery-note" data-testid={`reminder-confirmed-${row.id}`}> · ✓ {t('Confirmed by caller')} · {formatDate(row.confirmedAt, lang, true)}</small> : null}
                       {!!row.attemptHistory?.length && (
                         <ul>
                           {row.attemptHistory.map(({ attempt, startedAt, result }) => (

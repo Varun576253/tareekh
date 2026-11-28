@@ -16,8 +16,8 @@ type Stage = 'language' | 'pin' | 'pick' | 'questions' | 'locked' | 'ended';
 type Kind = 'speech' | 'text' | 'key' | 'silence' | 'end';
 type Link = { caseId: number; label: string; court: string; role: Role; scope: 'full' | 'next_date' };
 type Reminder = { id: number; callerId: number; caseId: number };
-type Language = 'hi' | 'en';
-type Prompt = { text: string; gloss: string; english?: string };
+type Language = 'hi' | 'en' | 'kn' | 'te';
+type Prompt = { text: string; gloss: string; english?: string; kannada?: string; telugu?: string };
 type Confirmation = { type: 'case'; choice: number } | { type: 'intent'; intent: Intent };
 
 interface Session {
@@ -49,6 +49,7 @@ interface Session {
   lastText?: string;
   lastFailure?: string;
   callbackRequested?: boolean;
+  confirmedCaseId?: number;
 }
 
 interface Turn extends Prompt {
@@ -57,6 +58,8 @@ interface Turn extends Prompt {
   stage: Stage;
   intent?: Intent;
   answered?: boolean;
+  confirmableDate?: boolean;
+  dateConfirmed?: boolean;
   pace?: number;
   caseLabel?: string;
   court?: string;
@@ -77,6 +80,8 @@ function allowedReplyLanguages(): Set<Language> {
   const set = new Set<Language>();
   if (raw.includes('hi')) set.add('hi');
   if (raw.includes('en')) set.add('en');
+  if (raw.includes('kn')) set.add('kn');
+  if (raw.includes('te')) set.add('te');
   if (!set.size) set.add('hi');
   return set;
 }
@@ -85,12 +90,16 @@ function parseLanguage(value: string): Language | undefined {
   const choice = value.trim().normalize('NFC').replace(/[.!?।]+$/u, '').replace(/\u093c/g, '');
   if (/^(?:1|१|one|ek|एक|hindi|हिंदी|हिन्दी)$/iu.test(choice)) return 'hi';
   if (/^(?:2|२|two|do|दो|english|इंग्लिश|अंग्रेजी)$/iu.test(choice)) return 'en';
+  if (/^(?:3|३|three|teen|तीन|kannada|ಕನ್ನಡ|कन्नड़|कन्नड)$/iu.test(choice)) return 'kn';
+  if (/^(?:4|४|four|chaar|char|चार|telugu|తెలుగు|तेलुगु|तेलुगू)$/iu.test(choice)) return 'te';
 }
 
 function parseLanguageSwitch(value: string): Language | undefined {
   const choice = value.trim().normalize('NFC').replace(/[.!?।]+$/u, '').replace(/\u093c/g, '');
   if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:english|इंग्लिश|अंग्रेजी)(?:\s+(?:please|mein|में|में बोलो|में बोलिए|बोलिए|बोलो))?$/iu.test(choice)) return 'en';
   if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:hindi|हिंदी|हिन्दी)(?:\s+(?:please|mein|में|में बोलो|में बोलिए|बोलिए|बोलो))?$/iu.test(choice)) return 'hi';
+  if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:kannada|ಕನ್ನಡ|कन्नड़|कन्नड)$/iu.test(choice)) return 'kn';
+  if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:telugu|తెలుగు|तेलुगु|तेलुगू)$/iu.test(choice)) return 'te';
 }
 
 function isAwadhiPhrase(value: string): boolean {
@@ -117,11 +126,15 @@ const prompts = {
   },
   menu: {
     english: "Ask about your next hearing, the last order, documents, or attendance. You can also ask a question in your own words.",
+    kannada: "ಮುಂದಿನ ವಿಚಾರಣೆ ದಿನಾಂಕ, ಹಿಂದಿನ ಆದೇಶ, ದಾಖಲೆಗಳು ಅಥವಾ ಹಾಜರಾತಿ ಬಗ್ಗೆ ಕೇಳಿ. ನಿಮ್ಮದೇ ಮಾತುಗಳಲ್ಲಿ ಪ್ರಶ್ನೆ ಕೇಳಬಹುದು.",
+    telugu: "తదుపరి విచారణ తేదీ, క్రితం ఆదేశం, పత్రాలు లేదా హాజరు గురించి అడగండి. మీ స్వంత మాటల్లో కూడా ప్రశ్న అడగవచ్చు.",
     text: 'आप अगली तारीख़, पिछले आदेश, काग़ज़ों या हाज़िरी के बारे में पूछ सकते हैं।',
     gloss: 'Aap agli tareekh, pichhle aadesh, kaagazon ya haaziri ke baare mein poochh sakte hain.',
   },
   phoneMenu: {
     english: "Ask a case question, or press one for the date, two for the last order, three for documents, four for attendance, five for a summary, six for the source, eight for legal aid, or nine to repeat.",
+    kannada: "ದಿನಾಂಕಕ್ಕೆ 1, ಹಿಂದಿನ ಆದೇಶಕ್ಕೆ 2, ದಾಖಲೆಗಳಿಗೆ 3, ಹಾಜರಾತಿಗೆ 4, ಸಾರಾಂಶಕ್ಕೆ 5, ಮೂಲಕ್ಕೆ 6, ಕಾನೂನು ಸಹಾಯಕ್ಕೆ 8, ಪುನಃ ಕೇಳಲು 9 ಒತ್ತಿರಿ.",
+    telugu: "తేదీ కోసం 1, క్రితం ఆదేశం 2, పత్రాలు 3, హాజరు 4, సారాంశం 5, మూలం 6, న్యాయ సహాయం 8, మళ్ళీ వినడానికి 9 నొక్కండి.",
     text: 'तारीख़ के लिए एक, पिछला आदेश दो, काग़ज़ तीन, हाज़िरी चार, पूरा हाल पाँच, तारीख़ का स्रोत छह, कानूनी मदद आठ, फिर सुनने के लिए नौ दबाइए।',
     gloss: 'Tareekh ek, pichhla aadesh do, kaagaz teen, haaziri chaar, poora haal paanch, srot chhah, kaanooni madad aath, phir sunne ke liye nau.',
   },
@@ -139,21 +152,29 @@ const prompts = {
   },
   restricted: {
     english: "This phone is not authorised to hear the case record. Press zero for volunteer help.",
+    kannada: "ಈ ಫೋನ್ ಸಂಖ್ಯೆಗೆ ಪ್ರಕರಣದ ಮಾಹಿತಿ ಕೇಳಲು ಅನುಮತಿ ಇಲ್ಲ. ಸಹಾಯಕ್ಕಾಗಿ ಸೊನ್ನೆ ಒತ್ತಿರಿ.",
+    telugu: "ఈ ఫోన్ నంబరుకు కేసు వివరాలు వినడానికి అనుమతి లేదు. సహాయం కోసం సున్నా నొక్కండి.",
     text: 'इस फ़ोन पर यह जानकारी बोलने की अनुमति नहीं है। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
     gloss: 'Is phone par yeh jaankari bolne ki anumati nahin hai. Swayamsevak se baat karne ke liye zero dabaaiye.',
   },
   limited: {
     english: "Your access covers the next hearing date. Press zero to ask a volunteer for help.",
+    kannada: "ನಿಮ್ಮ ಅನುಮತಿ ಮುಂದಿನ ವಿಚಾರಣೆ ದಿನಾಂಕಕ್ಕೆ ಮಾತ್ರ ಸೀಮಿತವಾಗಿದೆ. ಹೆಚ್ಚಿನ ಸಹಾಯಕ್ಕೆ ಸೊನ್ನೆ ಒತ್ತಿರಿ.",
+    telugu: "మీ అనుమతి తదుపరి విచారణ తేదీకి మాత్రమే పరిమితం. సహాయం కోసం సున్నా నొక్కండి.",
     text: 'आपकी अनुमति में सिर्फ़ अगली तारीख़ शामिल है। और जानकारी के लिए शून्य दबाकर स्वयंसेवक से मदद माँगिए।',
     gloss: 'Aapki anumati mein sirf agli tareekh shaamil hai. Aur jaankari ke liye zero dabaakar swayamsevak se madad maangiye.',
   },
   unsure: {
     english: "I did not hear that clearly. Please try again.",
+    kannada: "ನನಗೆ ಸ್ಪಷ್ಟವಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ.",
+    telugu: "నాకు స్పష్టంగా వినిపించలేదు. దయచేసి మళ్ళీ చెప్పండి.",
     text: 'मुझे साफ़ सुनाई नहीं दिया। एक बार फिर कहिए।',
     gloss: 'Mujhe saaf sunaai nahin diya. Ek baar phir kahiye.',
   },
   keys: {
     english: "You can use the keypad. Press zero for volunteer help.",
+    kannada: "ನೀವು ಕೀಪ್ಯಾಡ್ ಬಳಸಬಹುದು. ಸ್ವಯಂಸೇವಕರ ಸಹಾಯಕ್ಕೆ ಸೊನ್ನೆ ಒತ್ತಿರಿ.",
+    telugu: "మీరు కీప్యాడ్ ఉపయోగించవచ్చు. సహాయం కోసం సున్నా నొక్కండి.",
     text: 'आप कीपैड इस्तेमाल कर सकते हैं। स्वयंसेवक से मदद माँगने के लिए शून्य दबाइए।',
     gloss: 'Aap keypad istemaal kar sakte hain. Swayamsevak se madad maangne ke liye zero dabaaiye.',
   },
@@ -163,38 +184,59 @@ const prompts = {
   },
   advice: {
     english: "I can read the verified record. Ask your lawyer for legal advice or an outcome prediction. For free legal aid, call 15100 or press eight.",
+    kannada: "ನಾನು ಪರಿಶೀಲಿಸಿದ ದಾಖಲೆಗಳನ್ನು ಮಾತ್ರ ಓದಬಲ್ಲೆ. ಕಾನೂನು ಸಲಹೆಗಾಗಿ ನಿಮ್ಮ ವಕೀಲರನ್ನು ಕೇಳಿ. ಉಚಿತ ಕಾನೂನು ಸಹಾಯಕ್ಕಾಗಿ 15100 ಗೆ ಕರೆ ಮಾಡಿ ಅಥವಾ 8 ಒತ್ತಿರಿ.",
+    telugu: "నేను పరిశీలించిన రికార్డులను మాత్రమే చదవగలను. న్యాయ సలహా కోసం మీ న్యాయవాదిని అడగండి. ఉచిత న్యాయ సహాయానికి 15100 కు కాల్ చేయండి లేదా 8 నొక్కండి.",
     text: 'मैं सत्यापित रिकॉर्ड पढ़ सकती हूँ। कानूनी सलाह या नतीजे के लिए अपने वकील से पूछिए। मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए, या 8 दबाइए, मैं जोड़ देती हूँ।',
     gloss: 'Main satyaapit record padh sakti hoon. Kaanooni salaah ya nateeje ke liye apne vakil se poochhiye. Muft kaanooni sahayata ke liye 15100 par call kijiye, ya 8 dabaaiye, main jod deti hoon.',
   },
   legalAid: {
     english: "Call 15100 for free legal aid. I am connecting you now.",
+    kannada: "ಉಚಿತ ಕಾನೂನು ಸಹಾಯಕ್ಕಾಗಿ 15100 ಗೆ ಕರೆ ಮಾಡಿ. ನಾನು ಈಗ ಸಂಪರ್ಕಿಸುತ್ತಿದ್ದೇನೆ.",
+    telugu: "ఉచిత న్యాయ సహాయం కోసం 15100 కు కాల్ చేయండి. నేను కనెక్ట్ చేస్తున్నాను.",
     text: 'मुफ़्त कानूनी सहायता के लिए 15100 पर कॉल कीजिए। मैं आपको 15100 से जोड़ रही हूँ।',
     gloss: 'Muft kaanooni sahayata ke liye 15100 par call kijiye. Main aapko 15100 se jod rahi hoon.',
   },
   safetyMoney: {
     english: "Tareekh and the court do not ask for money or one-time passwords by phone. Do not share them. Press zero for help.",
+    kannada: "ತಾರೀಖ್ ಅಥವಾ ನ್ಯಾಯಾಲಯವು ಫೋನ್ ಮೂಲಕ ಹಣ ಅಥವಾ ಓಟಿಪಿ ಕೇಳುವುದಿಲ್ಲ. ಯಾರಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ. ಸಹಾಯಕ್ಕೆ ಸೊನ್ನೆ ಒತ್ತಿರಿ.",
+    telugu: "తారీఖ్ లేదా కోర్టు ఫోన్‌లో డబ్బులు లేదా ఓటీపీ అడగవు. ఎవరికీ ఇవ్వకండి. సహాయం కోసం సున్నా నొక్కండి.",
     text: 'तारीख़ या अदालत कभी फ़ोन पर पैसे या ओटीपी नहीं माँगती। किसी को पैसे या ओटीपी मत दीजिए। मदद के लिए शून्य दबाइए।',
     gloss: 'Tareekh ya court kabhi phone par paise ya OTP nahin maangta. Kisi ko paise ya OTP mat dijiye. Madad ke liye zero dabaaiye.',
   },
   safetyThreat: {
     english: "If you are in danger or being threatened, call 112 now. Press zero for volunteer help.",
+    kannada: "ನಿಮಗೆ ಬೆದರಿಕೆ ಅಥವಾ ಅಪಾಯವಿದ್ದರೆ ತಕ್ಷಣ 112 ಗೆ ಕರೆ ಮಾಡಿ. ಸ್ವಯಂಸೇವಕರ ಸಹಾಯಕ್ಕೆ ಸೊನ್ನೆ ಒತ್ತಿರಿ.",
+    telugu: "మీకు బెదిరింపు లేదా ప్రమాదం ఉంటే వెంటనే 112 కు కాల్ చేయండి. సహాయం కోసం సున్నా నొక్కండి.",
     text: 'अगर आपको धमकी मिल रही है या खतरा है, तो अभी 112 पर कॉल कीजिए। स्वयंसेवक से बात करने के लिए शून्य दबाइए।',
     gloss: 'Agar aapko dhamki mil rahi hai ya khatra hai, to abhi 112 par call kijiye. Swayamsevak se baat karne ke liye zero dabaaiye.',
   },
   glossaryUnknown: {
     english: "I could not find that term in the glossary. Please repeat it or ask your lawyer.",
+    kannada: "ಈ ಪದದ ಅರ್ಥ ಶಬ್ದಕೋಶದಲ್ಲಿ ಸಿಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೊಮ್ಮೆ ಹೇಳಿ ಅಥವಾ ನಿಮ್ಮ ವಕೀಲರನ್ನು ಕೇಳಿ.",
+    telugu: "ఈ పదం అర్థం నిఘంటువులో దొరకలేదు. దయచేసి మళ్ళీ చెప్పండి లేదా మీ న్యాయవాదిని అడగండి.",
     text: 'इस शब्द की जानकारी शब्दकोश में नहीं मिली। कृपया शब्द फिर से बोलिए या अपने वकील से पक्का कीजिए।',
     gloss: 'Is shabd ki jaankari shabdkosh mein nahi mili. Kripya shabd phir se boliye ya apne vakil se pakka kijiye.',
   },
   callback: {
     english: "I have recorded your request for volunteer help.",
+    kannada: "ಸ್ವಯಂಸೇವಕರ ಸಹಾಯಕ್ಕಾಗಿ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ದಾಖಲಿಸಲಾಗಿದೆ.",
+    telugu: "స్వయంసేవకుడి సహాయం కోసం మీ అభ్యర్థన నమోదు చేయబడింది.",
     text: 'आपकी मदद का अनुरोध दर्ज हो गया है। स्वयंसेवक इसे देखेंगे।',
     gloss: 'Aapki madad ka anurodh darj ho gaya hai. Swayamsevak ise dekhenge.',
   },
   ended: {
     english: "Thank you. The call has ended.",
+    kannada: "ಧನ್ಯವಾದಗಳು. ಕರೆ ಮುಕ್ತಾಯವಾಗಿದೆ.",
+    telugu: "ధన్యవాదాలు. కాల్ ముగిసింది.",
     text: 'धन्यवाद। कॉल समाप्त हो गई है।',
     gloss: 'Dhanyavaad. Call samaapt ho gayi hai.',
+  },
+  dateConfirmed: {
+    english: 'Thank you. We recorded that you noted your hearing date. Ask another question or hang up when done.',
+    kannada: 'ಧನ್ಯವಾದ. ನೀವು ವಿಚಾರಣಾ ದಿನಾಂಕವನ್ನು ಗುರುತಿಸಿದ್ದೀರಿ ಎಂದು ದಾಖಲಿಸಲಾಗಿದೆ. ಬೇರೆ ಪ್ರಶ್ನೆ ಕೇಳಿ ಅಥವಾ ಕರೆ ಮುಗಿಸಿ.',
+    telugu: 'ధన్యవాదాలు. మీరు విచారణ తేదీని గుర్తుంచుకున్నారని నమోదు చేయబడింది. మరో ప్రశ్న అడగండి లేదా కాల్ ముగించండి.',
+    text: 'धन्यवाद। हमने दर्ज कर लिया है कि आपने सुनवाई की तारीख़ नोट कर ली है। आप कोई और सवाल पूछ सकते हैं या कॉल बंद करने के लिए हैश दबाइए।',
+    gloss: 'Dhanyavaad. Humne darj kar liya hai ki aapne sunwai ki tareekh note kar li hai. Aap koi aur sawaal poochh sakte hain.',
   },
 };
 
@@ -226,7 +268,7 @@ export const dialFailurePrompt: Prompt = {
 
 const questions: Record<string, Intent> = {
   '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary',
-  '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
+  '7': 'confirm_date', '8': 'legal_aid', '9': 'repeat', '0': 'callback', '#': 'end',
 };
 export const fixedPhonePrompts = [
   ...[...Object.values(prompts), phoneAdvice, legalAidConnect, phoneSafetyThreat, dialFailurePrompt]
@@ -307,12 +349,15 @@ export function createCallService(db: Db) {
   }
 
   function reply(session: Session, prompt: Prompt, extra: Partial<Turn> = {}): Turn {
-    const english = session.language === 'en' ? prompt.english : undefined;
-    const spokenText = english ?? (session.phone && prompt.text ? phoneSafeHindi(prompt.text) : prompt.text);
+    const localized = session.language === 'en' ? prompt.english
+      : session.language === 'kn' ? prompt.kannada
+      : session.language === 'te' ? prompt.telugu
+      : undefined;
+    const spokenText = localized ?? (session.phone && prompt.text ? phoneSafeHindi(prompt.text) : prompt.text);
     session.lastText = spokenText;
     saveSession(session);
     const caseContext = session.stage === 'questions' && session.link ? { caseLabel: session.link.label, court: session.link.court } : {};
-    return { sessionId: session.id, stage: session.stage, language: session.language ?? 'hi', text: spokenText, gloss: english ?? prompt.gloss, ...caseContext, ...extra };
+    return { sessionId: session.id, stage: session.stage, language: session.language ?? 'hi', text: spokenText, gloss: localized ?? prompt.gloss, ...caseContext, ...extra };
   }
 
   function hasAccess(reminder: Reminder): boolean {
@@ -428,6 +473,8 @@ export function createCallService(db: Db) {
       result = {
         ...result,
         english: `The court decides when to give judgment. ${result.english}`,
+        kannada: `ತೀರ್ಪಿನ ದಿನಾಂಕವನ್ನು ನ್ಯಾಯಾಲಯವು ನಿರ್ಧರಿಸುತ್ತದೆ. ${result.kannada ?? result.english}`,
+        telugu: `తీర్పు తేదీని కోర్టు నిర్ణయిస్తుంది. ${result.telugu ?? result.english}`,
         text: `फ़ैसला अदालत तय करती है। ${result.text}`,
         gloss: `Faisla adaalat tay karti hai. ${result.gloss}`,
       };
@@ -438,21 +485,30 @@ export function createCallService(db: Db) {
       const text = spokenPages(result.text);
       const gloss = spokenPages(result.gloss);
       const english = spokenPages(result.english);
-      const pages = session.language === 'en' ? english : text;
+      const kannada = result.kannada ? spokenPages(result.kannada) : english;
+      const telugu = result.telugu ? spokenPages(result.telugu) : english;
+      const pages = session.language === 'en' ? english
+        : session.language === 'kn' ? kannada
+        : session.language === 'te' ? telugu
+        : text;
       const page = Math.min(session.page ?? 0, pages.length - 1);
       session.more = page + 1 < pages.length;
       spoken = {
         ...result,
         english: (english[page] ?? result.english) + (session.more ? ' Press two to hear more.' : ''),
+        kannada: (kannada[page] ?? result.kannada ?? result.english) + (session.more ? ' ಇನ್ನಷ್ಟು ಕೇಳಲು ಎರಡು ಒತ್ತಿರಿ.' : ''),
+        telugu: (telugu[page] ?? result.telugu ?? result.english) + (session.more ? ' మరింత వినడానికి రెండు నొక్కండి.' : ''),
         text: (text[page] ?? result.text) + (session.more ? ' और सुनने के लिए दो दबाइए।' : ''),
         gloss: gloss[page] ?? result.gloss,
       };
     } else session.more = false;
     const verifiedDate = (intent === 'next_date' || intent === 'summary') && result.answered
-      ? getVerifiedNextDate(db, link.caseId)
+      ? getVerifiedNextDate(db, link.caseId, nowIso(db))
       : undefined;
+    const confirmableDate = Boolean(result.answered && (intent === 'next_date' || intent === 'summary')
+      && session.confirmedCaseId !== link.caseId && verifiedDate?.ok);
     return logged(session, repeat ? 'repeat' : intent, reply(session, spoken, {
-      answered: result.answered, source: result.source,
+      answered: result.answered, source: result.source, confirmableDate,
       ...(verifiedDate?.ok ? { hearingDate: verifiedDate.date } : {}),
     }), continuation);
   }
@@ -518,6 +574,8 @@ export function createCallService(db: Db) {
     }
     return reply(session, {
       english: `Case ${link.label} is open. ${prompts.menu.english}`,
+      kannada: `ಪ್ರಕರಣ ${link.label} ತೆರೆಯಲಾಗಿದೆ. ${prompts.menu.kannada}`,
+      telugu: `కేసు ${link.label} తెరవబడింది. ${prompts.menu.telugu}`,
       text: `मामला ${link.label} खुल गया। ${prompts.menu.text}`,
       gloss: `Maamla ${link.label} khul gaya. ${prompts.menu.gloss}`,
     });
@@ -581,6 +639,8 @@ export function createCallService(db: Db) {
     const countLabel = session.phone ? toSpokenHindi(cases.length) : String(cases.length);
     return reply(session, {
       english: 'Choose a case. ' + cases.map(({ number, label }) => `Press ${number} for case ${label}.`).join(' '),
+      kannada: 'ಪ್ರಕರಣವನ್ನು ಆಯ್ಕೆಮಾಡಿ. ' + cases.map(({ number, label }) => `${number} ಒತ್ತಿರಿ, ಪ್ರಕರಣ ${label}.`).join(' '),
+      telugu: 'కేసును ఎంచుకోండి. ' + cases.map(({ number, label }) => `${number} నొక్కండి, కేసు ${label}.`).join(' '),
       text: `आपके ${countLabel} मामले हैं। ${text}। कौन सा मामला सुनना है?`,
       gloss: `Aapke ${cases.length} maamle hain. ${gloss}. Kaunsa maamla sunna hai?`,
     }, { cases });
@@ -593,6 +653,8 @@ export function createCallService(db: Db) {
       session.stage = 'ended';
       return reply(session, {
         english: 'I recorded your request for volunteer help. Thank you for calling.',
+        kannada: 'ಸ್ವಯಂಸೇವಕರ ಸಹಾಯಕ್ಕಾಗಿ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ದಾಖಲಿಸಲಾಗಿದೆ. ಕರೆ ಮಾಡಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದಗಳು.',
+        telugu: 'స్వయంసేవకుడి సహాయం కోసం మీ అభ్యర్థన నమోదు చేయబడింది. కాల్ చేసినందుకు ధన్యవాదాలు.',
         text: 'आपकी मदद का अनुरोध दर्ज हो गया है। स्वयंसेवक आपसे संपर्क करेंगे। धन्यवाद, कॉल समाप्त हो गई है।',
         gloss: 'Aapki madad ka anurodh darj ho gaya hai. Swayamsevak aapse sampark karenge. Dhanyavaad, call samaapt ho gayi hai.',
       }, { intent: 'callback', answered: true, event: 'callback' });
@@ -621,6 +683,8 @@ export function createCallService(db: Db) {
     text: 'इस सवाल का जवाब जाँचे हुए केस रिकॉर्ड में नहीं मिला। स्वयंसेवक से मदद के लिए शून्य दबाइए।',
     gloss: 'Is sawaal ka jawaab jaanche hue case record mein nahi mila. Madad ke liye zero dabaaiye.',
     english: 'I could not find an answer in the verified case record. Press zero for volunteer help.',
+    kannada: 'ಪರಿಶೀಲಿಸಿದ ಪ್ರಕರಣದ ದಾಖಲೆಯಲ್ಲಿ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ಸಹಾಯಕ್ಕಾಗಿ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+    telugu: 'పరిశీలించిన కేసు రికార్డులో సమాధానం దొరకలేదు. సహాయం కోసం సున్నా నొక్కండి.',
   };
 
   async function askCase(line: string, id: string, question: string, startedAt: number, confidence?: number) {
@@ -667,24 +731,32 @@ export function createCallService(db: Db) {
         text: 'अभी रिकॉर्ड से इस जवाब की पुष्टि नहीं हो सकी। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
         gloss: 'Abhi record se is jawaab ki pushti nahi ho saki. Phir se poochhiye ya zero dabaaiye.',
         english: 'I could not verify an answer from the current record. Ask again or press zero for volunteer help.',
+        kannada: 'ಪ್ರಸ್ತುತ ದಾಖಲೆಯಿಂದ ಉತ್ತರವನ್ನು ದೃಢೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಿ ಅಥವಾ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+        telugu: 'ప్రస్తుత రికార్డు నుండి సమాధానాన్ని నిర్ధారించలేకపోయాము. మళ్ళీ అడగండి లేదా సున్నా నొక్కండి.',
       } : {
         text: 'अभी आपके सवाल का जवाब नहीं दे पा रही हूँ। फिर से पूछिए या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
         gloss: 'Abhi aapke sawaal ka jawaab nahi de paa rahi hoon. Phir se poochhiye ya zero dabaaiye.',
         english: 'The answering service is temporarily unavailable. Please ask again or press zero for volunteer help.',
+        kannada: 'ಉತ್ತರಿಸುವ ಸೇವೆ ತಾತ್ಕಾಲಿಕವಾಗಿ ಲಭ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ ಅಥವಾ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+        telugu: 'సమాధాన సేవ తాత్కాలికంగా అందుబాటులో లేదు. మళ్ళీ ప్రయత్నించండి లేదా సున్నా నొక్కండి.',
       };
       if (!changedRecord && previous?.evidence === snapshot) generatedTurns.set(session, previous);
       return logged(session, 'record_question', reply(session, prompt, { answered: false }));
     }
-    const text = result.text + (!result.partial ? '' : session.language === 'hi'
+    const partialSuffix = session.language === 'hi'
       ? ' बाकी सवाल की पुष्टि रिकॉर्ड से नहीं हो सकी।'
-      : ' I could not verify the rest from the record.');
-    const prompt = { text, gloss: text, english: text };
+      : session.language === 'kn' ? ' ಉಳಿದ ಭಾಗವನ್ನು ದಾಖಲೆಯಿಂದ ದೃಢೀಕರಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.'
+      : session.language === 'te' ? ' మిగిలిన భాగాన్ని రికార్డు నుండి నిర్ధారించలేకపోయాము.'
+      : ' I could not verify the rest from the record.';
+    const text = result.text + (result.partial ? partialSuffix : '');
+    const prompt = { text, gloss: text, english: text, kannada: text, telugu: text };
     generatedTurns.set(session, { history: [...history, { question, answer: result.text }].slice(-3), evidence: snapshot, prompt, source: result.source });
-    const verifiedDate = getVerifiedNextDate(db, live.caseId);
+    const verifiedDate = getVerifiedNextDate(db, live.caseId, nowIso(db));
     const citedDate = verifiedDate.ok && result.source?.supportingText === verifiedDate.source.supportingText
       ? verifiedDate.date : undefined;
+    const confirmableDate = session.confirmedCaseId !== live.caseId && verifiedDate.ok;
     return logged(session, 'record_question', reply(session, prompt, {
-      answered: true, source: result.source, ...(citedDate ? { hearingDate: citedDate } : {}),
+      answered: true, source: result.source, confirmableDate, ...(citedDate ? { hearingDate: citedDate } : {}),
     }));
   }
 
@@ -697,13 +769,32 @@ export function createCallService(db: Db) {
     session.more = false;
     session.lastFailure = result.reason;
     openTurns.set(session, { question, topics });
+    const confirmableDate = Boolean(result.answered && session.confirmedCaseId !== link.caseId && getVerifiedNextDate(db, link.caseId, nowIso(db)).ok);
     return logged(session, mode === 'open' ? 'record_question' : mode, reply(session, result, {
-      answered: result.answered, source: result.source, pace: mode === 'slower' ? 0.75 : undefined,
+      answered: result.answered, source: result.source, pace: mode === 'slower' ? 0.75 : undefined, confirmableDate,
+    }));
+  }
+
+  function confirmHearingDate(session: Session) {
+    const link = session.callerId !== undefined
+      ? links(session.callerId).find((item) => item.caseId === session.link?.caseId)
+      : undefined;
+    if (!speakAllowed(session) || !link) return reply(session, prompts.restricted);
+    const verifiedDate = getVerifiedNextDate(db, link.caseId, nowIso(db));
+    if (!verifiedDate.ok) return logged(session, 'confirm_date', reply(session, noCaseAnswer, { answered: false }));
+    const confirmedAt = nowIso(db);
+    db.prepare(`UPDATE reminders SET confirmed_at = ?
+      WHERE id = (SELECT id FROM reminders WHERE caller_id = ? AND case_id = ? AND status <> 'cancelled' ORDER BY id DESC LIMIT 1)`)
+      .run(confirmedAt, session.callerId!, link.caseId);
+    session.confirmedCaseId = link.caseId;
+    return logged(session, 'confirm_date', reply(session, prompts.dateConfirmed, {
+      answered: true, dateConfirmed: true, confirmableDate: false,
     }));
   }
 
   function resolveIntent(session: Session, intent: Intent, rawValue = '') {
     if (intent === 'callback') return callback(session);
+    if (intent === 'confirm_date') return confirmHearingDate(session);
     if (intent === 'safety_money') return logged(session, 'safety_money', reply(session, prompts.safetyMoney, { answered: true }));
     if (intent === 'safety_threat') {
       const prompt = session.phone ? phoneSafetyThreat : prompts.safetyThreat;
@@ -726,7 +817,7 @@ export function createCallService(db: Db) {
     if (intent === 'glossary') {
       const entry = lookupGlossaryTerm(rawValue);
       if (!entry) return logged(session, 'glossary', reply(session, prompts.glossaryUnknown, { answered: false }));
-      return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss, english: entry.english }, { answered: true }));
+      return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss, english: entry.english, kannada: entry.english, telugu: entry.english }, { answered: true }));
     }
     if (intent === 'menu' || intent === 'affirm') {
       const menuPrompt = session.dialect === 'awadhi' && !session.phone ? {
@@ -775,6 +866,8 @@ export function createCallService(db: Db) {
       }
       return logged(session, 'slower', reply(session, {
         english: `I will speak more slowly. ${session.phone ? prompts.phoneMenu.english : prompts.menu.english}`,
+        kannada: `ನಾನು ನಿಧಾನವಾಗಿ ಮಾತನಾಡುತ್ತೇನೆ. ${session.phone ? prompts.phoneMenu.kannada : prompts.menu.kannada}`,
+        telugu: `నేను నెమ్మదిగా మాట్లాడతాను. ${session.phone ? prompts.phoneMenu.telugu : prompts.menu.telugu}`,
         text: `ठीक है, मैं धीरे बोलती हूँ। ${session.phone ? prompts.phoneMenu.text : prompts.menu.text}`,
         gloss: `Theek hai, main dheere bolti hoon. ${prompts.menu.gloss}`,
       }, { answered: true, pace: 0.75 }));
@@ -843,6 +936,8 @@ export function createCallService(db: Db) {
             const checked = describeDate(indiaDate(source.verifiedAt));
             return reply(session, {
               english: `The record is dated ${date.latin} and was checked on ${checked.latin}.`,
+              kannada: `ದಾಖಲೆ ದಿನಾಂಕ ${date.kannada} ಮತ್ತು ${checked.kannada} ರಂದು ಪರಿಶೀಲಿಸಲಾಗಿದೆ.`,
+              telugu: `రికార్డు తేదీ ${date.telugu} మరియు ${checked.telugu} న తనిఖీ చేశారు.`,
               text: `रिकॉर्ड ${spokenHindiDate(source.date)} का है। इसे ${spokenHindiDate(indiaDate(source.verifiedAt))} को जाँचा गया।`,
               gloss: `Record ${date.latin} ka hai. Ise ${checked.latin} ko jaancha gaya.`,
             });
@@ -976,6 +1071,8 @@ export function createCallService(db: Db) {
           text: 'इस सवाल का जवाब जाँचे हुए केस रिकॉर्ड में नहीं मिला। कोई और सवाल पूछिए, या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
           gloss: 'Is sawaal ka jawaab jaanche hue case record mein nahi mila. Koi aur sawaal poochhiye, ya madad ke liye zero dabaaiye.',
           english: 'I could not find an answer in the verified case record. Ask another case question, or press zero for volunteer help.',
+          kannada: 'ಪರಿಶೀಲಿಸಿದ ಪ್ರಕರಣದ ದಾಖಲೆಯಲ್ಲಿ ಉತ್ತರ ಸಿಗಲಿಲ್ಲ. ಇನ್ನೊಂದು ಪ್ರಶ್ನೆ ಕೇಳಿ ಅಥವಾ ಸಹಾಯಕ್ಕೆ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+          telugu: 'పరిశీలించిన కేసు రికార్డులో సమాధానం దొరకలేదు. మరో ప్రశ్న అడగండి లేదా సహాయానికి సున్నా నొక్కండి.',
         }, { answered: false }));
       }
     }

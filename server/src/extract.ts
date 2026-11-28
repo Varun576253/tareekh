@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 import { parseDate } from './dates.js';
 
 export type OrderDraftSuggestion = {
@@ -63,4 +64,112 @@ export function extractOrderDrafts(rawText: string): OrderDraftSuggestion {
   }
 
   return suggestion;
+}
+
+function decodePdfStrings(source: string): string {
+  const pieces: string[] = [];
+  let inText = false;
+  for (const block of source.matchAll(/BT([\s\S]*?)ET/gu)) {
+    inText = true;
+    for (const lit of block[1].matchAll(/\((?:\\.|[^\\)])*\)/gu)) {
+      const inner = lit[0].slice(1, -1)
+        .replace(/\\n/g, '\n')
+        .replace(/\\r/g, ' ')
+        .replace(/\\t/g, ' ')
+        .replace(/\\([()\\])/g, '$1');
+      if (inner.trim()) pieces.push(inner);
+    }
+  }
+  if (!inText) return '';
+  return pieces.join(' ').replace(/\s+/gu, ' ').trim();
+}
+
+export function extractPdfText(buffer: Buffer): string {
+  const raw = buffer.toString('latin1');
+  const chunks: string[] = [];
+  for (const streamMatch of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    const start = (streamMatch.index ?? 0) + streamMatch[0].indexOf(streamMatch[1]);
+    const slice = buffer.subarray(start, start + streamMatch[1].length);
+    for (const candidate of [
+      () => inflateSync(slice).toString('utf8'),
+      () => slice.toString('utf8'),
+    ]) {
+      try {
+        const text = decodePdfStrings(candidate());
+        if (text) { chunks.push(text); break; }
+      } catch { /* try uncompressed */ }
+    }
+  }
+  if (!chunks.length) {
+    const plain = decodePdfStrings(raw);
+    if (plain) chunks.push(plain);
+  }
+  return chunks.join('\n').trim().slice(0, 8000);
+}
+
+export async function extractOrderUpload(input: {
+  name?: string; mimeType?: string; contentBase64: string;
+}): Promise<{ ok: true; text: string } | { ok: false; reason: 'empty' | 'vision_unavailable' | 'invalid'; message: string }> {
+  const name = (input.name ?? '').toLowerCase();
+  const mime = (input.mimeType ?? '').toLowerCase();
+  const base64 = input.contentBase64.replace(/^data:[^;]+;base64,/iu, '').trim();
+  if (!base64) return { ok: false, reason: 'empty', message: 'Choose a non-empty order file.' };
+  const buffer = Buffer.from(base64, 'base64');
+  if (!buffer.length) return { ok: false, reason: 'empty', message: 'The uploaded file is empty.' };
+
+  if (mime === 'text/plain' || mime === 'text/html' || name.endsWith('.txt') || name.endsWith('.html') || name.endsWith('.htm')) {
+    const raw = buffer.toString('utf8');
+    const cleaned = (mime === 'text/html' || name.endsWith('.html') || name.endsWith('.htm'))
+      ? raw.replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<[^>]+>/gu, ' ')
+      : raw;
+    const text = cleaned.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim().slice(0, 8000);
+    return text ? { ok: true, text } : { ok: false, reason: 'empty', message: 'No readable text found in that file.' };
+  }
+
+  if (mime === 'application/pdf' || name.endsWith('.pdf') || buffer.subarray(0, 4).toString('latin1') === '%PDF') {
+    const text = extractPdfText(buffer);
+    return text
+      ? { ok: true, text }
+      : { ok: false, reason: 'empty', message: 'No selectable text found in that PDF. If it is a scanned image PDF, paste the order text or upload a text order.' };
+  }
+
+  if (mime.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(name)) {
+    const key = process.env.GROQ_API_KEY?.trim();
+    const model = process.env.GROQ_VISION_MODEL?.trim();
+    if (!key || !model) {
+      return {
+        ok: false,
+        reason: 'vision_unavailable',
+        message: 'Image OCR needs GROQ_VISION_MODEL configured alongside GROQ_API_KEY. Upload a .txt or digital PDF order, or paste the verbatim order text.',
+      };
+    }
+    try {
+      const mediaType = mime.startsWith('image/') ? mime : 'image/jpeg';
+      const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          model,
+          temperature: 0,
+          max_completion_tokens: 1500,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Transcribe the verbatim text of this court order cleanly without adding commentary or guessing unreadable words.' },
+              { type: 'image_url', image_url: { url: `data:${mediaType};base64,${base64}` } },
+            ],
+          }],
+        }),
+      });
+      if (!response.ok) return { ok: false, reason: 'vision_unavailable', message: 'Image OCR could not read this photo. Paste the order text manually.' };
+      const payload = await response.json() as { choices?: { message?: { content?: string } }[] };
+      const text = payload.choices?.[0]?.message?.content?.trim().slice(0, 8000) ?? '';
+      return text ? { ok: true, text } : { ok: false, reason: 'empty', message: 'No readable text extracted from the image.' };
+    } catch {
+      return { ok: false, reason: 'vision_unavailable', message: 'Image OCR timed out. Paste the order text manually.' };
+    }
+  }
+
+  return { ok: false, reason: 'invalid', message: 'Unsupported file type. Upload a .txt, .html, digital .pdf, or image order.' };
 }

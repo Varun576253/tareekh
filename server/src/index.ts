@@ -43,6 +43,7 @@ app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
+app.use('/api/admin/extract-order-file', express.json({ limit: '5mb' }));
 app.use('/api', express.json({ limit: '32kb' }));
 app.use('/api/call', callRoutes(calls, telephony, db));
 app.use('/api/admin', adminRoutes(db, calls, telephony));

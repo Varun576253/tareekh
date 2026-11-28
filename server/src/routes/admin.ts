@@ -6,7 +6,7 @@ import { decryptContact, encryptContact } from '../contacts.js';
 import { appendReviewAudit, hashPhone, hashPin, normalizePhone, nowIso, setClock, usesDemoClock, verifyPin, verifyReviewAudit } from '../db.js';
 import type { Db, FactKind, FactValue } from '../db.js';
 import { dateMentioned, indiaDate, parseDate } from '../dates.js';
-import { extractOrderDrafts } from '../extract.js';
+import { extractOrderDrafts, extractOrderUpload } from '../extract.js';
 import { dispatchReminders, listReminders, rescheduleCaller, rescheduleCase, scheduleDateChangedAlert } from '../reminders.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
@@ -170,11 +170,12 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       }),
       reminders: (listReminders(db) as {
         id: number; caller_id: number; case_id: number; caller_name: string; case_no: string;
-        hearing_date: string; scheduled_for: string; kind: string; status: string; attempts: number; delivery_note: string | null;
+        hearing_date: string; scheduled_for: string; kind: string; status: string; attempts: number; delivery_note: string | null; confirmed_at: string | null;
       }[]).map((row) => ({
         id: row.id, callerId: row.caller_id, caseId: row.case_id, callerName: row.caller_name, caseNo: row.case_no,
         hearingDate: row.hearing_date, scheduledFor: row.scheduled_for, kind: row.kind, status: row.status,
-        attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined, attemptHistory: attemptHistory.all(row.id),
+        attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined, confirmedAt: row.confirmed_at ?? undefined,
+        attemptHistory: attemptHistory.all(row.id),
       })),
       callbacks: db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
         a.reason, a.created_at AS createdAt, COALESCE(a.last_requested_at, a.created_at) AS lastRequestedAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
@@ -300,6 +301,19 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       return result;
     })();
     res.status(201).json({ id: Number(created.lastInsertRowid) });
+  });
+
+  router.post('/extract-order-file', async (req, res) => {
+    const { name, mimeType, contentBase64 } = req.body ?? {};
+    check(typeof contentBase64 === 'string' && contentBase64.length > 0 && contentBase64.length <= 5_500_000,
+      'Upload a valid order file up to 4 MB.');
+    const outcome = await extractOrderUpload({
+      name: typeof name === 'string' ? name : undefined,
+      mimeType: typeof mimeType === 'string' ? mimeType : undefined,
+      contentBase64,
+    });
+    check(outcome.ok, outcome.ok ? '' : outcome.message, 400);
+    res.json({ text: outcome.text });
   });
 
   router.post('/orders/:id/facts', (req, res) => {

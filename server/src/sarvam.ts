@@ -30,10 +30,11 @@ export async function transcribe(audio: Buffer, mime: string, timeoutMs = 8500, 
   return { text: result.transcript.trim() };
 }
 
-export async function synthesize(text: string, pace = 0.9, sampleRate?: 8000, timeoutMs = 8500, language: 'hi' | 'en' = 'hi') {
+export async function synthesize(text: string, pace = 0.9, sampleRate?: 8000, timeoutMs = 8500, language: 'hi' | 'en' | 'kn' | 'te' = 'hi') {
   const safePace = Math.min(1.15, Math.max(0.65, Number.isFinite(pace) ? pace : 0.9));
+  const languageCode = { hi: 'hi-IN', en: 'en-IN', kn: 'kn-IN', te: 'te-IN' }[language];
   const result = await request('/text-to-speech', JSON.stringify({
-    text, language_code: language === 'en' ? 'en-IN' : 'hi-IN', model: 'bulbul:v3', speaker: language === 'en' ? 'aditya' : 'kavya', pace: safePace,
+    text, language_code: languageCode, model: 'bulbul:v3', speaker: language === 'en' ? 'aditya' : 'kavya', pace: safePace,
     ...(sampleRate && { speech_sample_rate: sampleRate, output_audio_codec: 'wav' }),
   }), timeoutMs) as { audios?: unknown };
   if (!Array.isArray(result.audios) || typeof result.audios[0] !== 'string') {

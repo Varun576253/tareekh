@@ -63,6 +63,25 @@ it('creates a case through the authenticated desk and timestamps live callback r
     expect(Date.parse(callback.createdAt)).toBeGreaterThanOrEqual(started);
     expect(Date.parse(callback.lastRequestedAt)).toBeGreaterThan(Date.parse(callback.createdAt));
     expect(Date.parse(callback.lastRequestedAt)).toBeLessThanOrEqual(Date.now());
+
+    const txtOrder = await post('/extract-order-file', {
+      name: 'order.txt', mimeType: 'text/plain',
+      contentBase64: Buffer.from('Put up on 04.12.2026 for PE.').toString('base64'),
+    }, token);
+    expect(txtOrder.status).toBe(200);
+    expect((await txtOrder.json()).text).toBe('Put up on 04.12.2026 for PE.');
+
+    const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Length 44 >>\nstream\nBT (List on 04.12.2026.) ET\nendstream\nendobj\n%%EOF', 'latin1');
+    const pdfOrder = await post('/extract-order-file', {
+      name: 'order.pdf', mimeType: 'application/pdf', contentBase64: pdfBytes.toString('base64'),
+    }, token);
+    expect(pdfOrder.status).toBe(200);
+    expect((await pdfOrder.json()).text).toContain('List on 04.12.2026.');
+
+    const imgOrder = await post('/extract-order-file', {
+      name: 'scan.png', mimeType: 'image/png', contentBase64: Buffer.from('fake-png').toString('base64'),
+    }, token);
+    expect(imgOrder.status).toBe(400);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     db.close();

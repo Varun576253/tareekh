@@ -48,11 +48,13 @@ export function voiceSupported(sarvam: boolean) {
   return window.isSecureContext && Boolean(recognitionConstructor() || (sarvam && navigator.mediaDevices && 'MediaRecorder' in window));
 }
 
-export function listenBrowser(events: VoiceEvents, language: 'hi' | 'en'): Listening {
+const bcp47 = { hi: 'hi-IN', en: 'en-IN', kn: 'kn-IN', te: 'te-IN' } as const;
+
+export function listenBrowser(events: VoiceEvents, language: 'hi' | 'en' | 'kn' | 'te'): Listening {
   const Constructor = recognitionConstructor();
   if (!Constructor) throw new Error('Speech recognition unavailable');
   const recognition = new Constructor();
-  recognition.lang = language === 'en' ? 'en-IN' : 'hi-IN';
+  recognition.lang = bcp47[language] ?? 'hi-IN';
   recognition.interimResults = true;
   recognition.continuous = false;
   recognition.maxAlternatives = 3;

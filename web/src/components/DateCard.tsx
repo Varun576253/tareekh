@@ -46,6 +46,8 @@ export function DateCard({
   language,
   readOnly,
   disabled,
+  dateConfirmed,
+  onConfirmDate,
   onAsk,
 }: {
   hearingDate: string;
@@ -55,9 +57,12 @@ export function DateCard({
   language: Language;
   readOnly?: boolean;
   disabled?: boolean;
+  dateConfirmed?: boolean;
+  onConfirmDate?(): void;
   onAsk?(prompt: string): void;
 }) {
-  const [noted, setNoted] = useState(false);
+  const [localNoted, setLocalNoted] = useState(false);
+  const noted = Boolean(dateConfirmed || localNoted);
   const parsed = new Date(`${hearingDate}T00:00:00Z`);
   if (Number.isNaN(parsed.valueOf())) return null;
 
@@ -109,8 +114,16 @@ export function DateCard({
             type="button"
             className={`date-note-btn${noted ? ' noted' : ''}`}
             aria-pressed={noted}
+            disabled={disabled}
             data-testid="confirm-noted-date"
-            onClick={() => setNoted((v) => !v)}
+            onClick={() => {
+              if (!noted) {
+                setLocalNoted(true);
+                onConfirmDate?.();
+              } else {
+                setLocalNoted(false);
+              }
+            }}
           >
             {noted
               ? (language === 'hi' ? '✓ तारीख़ नोट कर ली' : '✓ Date noted')

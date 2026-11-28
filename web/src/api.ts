@@ -1,3 +1,5 @@
+import type { Language } from './i18n';
+
 export async function api<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
   const headers = new Headers(options.headers);
   if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
@@ -30,11 +32,13 @@ export interface Source {
 export interface CallReply {
   sessionId: string;
   stage: Stage;
-  language: 'hi' | 'en';
+  language: Language;
   text: string;
   gloss: string;
   intent?: string;
   answered?: boolean;
+  confirmableDate?: boolean;
+  dateConfirmed?: boolean;
   pace?: number;
   caseLabel?: string;
   court?: string;
@@ -54,10 +58,12 @@ export interface Status {
   clock: string;
 }
 
-export function formatDate(value: string, language: 'en' | 'hi' = 'en', withTime: boolean | 'seconds' = false) {
+const localeByLanguage: Record<Language, string> = { hi: 'hi-IN', en: 'en-IN', kn: 'kn-IN', te: 'te-IN' };
+
+export function formatDate(value: string, language: Language = 'en', withTime: boolean | 'seconds' = false) {
   const date = new Date(value);
   if (!value || Number.isNaN(date.valueOf())) return '—';
-  return new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {
+  return new Intl.DateTimeFormat(localeByLanguage[language] ?? 'en-IN', {
     timeZone: 'Asia/Kolkata', day: 'numeric', month: language === 'hi' && !withTime ? 'long' : 'short', year: 'numeric',
     ...(withTime ? { hour: 'numeric', minute: '2-digit', ...(withTime === 'seconds' && { second: '2-digit' }) } : {}),
   }).format(date);

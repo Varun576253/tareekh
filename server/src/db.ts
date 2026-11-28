@@ -125,6 +125,7 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   ensureColumn(db, 'reminders', 'delivery_note', 'TEXT');
   ensureColumn(db, 'reminders', 'delivery_state', 'TEXT');
   ensureColumn(db, 'reminders', 'attempted_at', 'TEXT');
+  ensureColumn(db, 'reminders', 'confirmed_at', 'TEXT');
   db.exec(`
     CREATE INDEX IF NOT EXISTS callers_phone_hash ON callers(phone_hash);
     CREATE INDEX IF NOT EXISTS call_sessions_expiry ON call_sessions(expires_at);

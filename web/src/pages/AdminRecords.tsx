@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
-import { AdminLanguage, useAdminText } from '../i18n';
+import { AdminLanguage, useAdminText, type Language } from '../i18n';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminCase, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
 
 interface OrderSuggestion {
@@ -51,7 +51,7 @@ function DateInputField({
   );
 }
 
-function factPreview(fact: Fact, t: (text: string) => string, lang: 'hi' | 'en' = 'en') {
+function factPreview(fact: Fact, t: (text: string) => string, lang: Language = 'en') {
   if (fact.value.none) return t('The reviewed order contains no explicit direction.');
   if (fact.kind === 'next_date') return formatDate(String(fact.value.date), lang);
   if (fact.kind === 'attendance') return t('Personal attendance explicitly required.');
@@ -303,8 +303,25 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
 
   async function loadOrderFile(file: File | undefined) {
     if (!file) return;
-    const text = await file.text();
-    if (text.trim()) setOrderText(text.trim().slice(0, 8000));
+    if (file.size > 4_000_000) {
+      setOrderText('');
+      void mutate('/extract-order-file', 'POST', { contentBase64: '' }, t('Upload a valid order file up to 4 MB.'));
+      return;
+    }
+    if (file.type === 'text/plain' || file.name.toLowerCase().endsWith('.txt')) {
+      setOrderText((await file.text()).trim().slice(0, 8000));
+      return;
+    }
+    const contentBase64 = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+    const result = await mutate('/extract-order-file', 'POST', {
+      name: file.name, mimeType: file.type, contentBase64,
+    }, t('Order text extracted from file. Verify before saving.'));
+    if (result && result.text) setOrderText(result.text);
   }
 
   function handleDrop(event: DragEvent<HTMLLabelElement>) {
@@ -378,12 +395,13 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
               onDrop={handleDrop}
             >
               <Icon name="document" size={18} />
-              <span>{t('Drop or choose a court order file (.txt)')}</span>
+              <span>{t('Upload order file (.txt, .pdf, or photo)')}</span>
               <input
                 type="file"
-                accept=".txt,.text,.md,text/plain"
+                accept=".txt,.html,.pdf,image/png,image/jpeg,image/webp"
+                disabled={busy}
                 data-testid="order-file-input"
-                onChange={(e) => void loadOrderFile(e.target.files?.[0])}
+                onChange={(e) => { void loadOrderFile(e.target.files?.[0]); e.target.value = ''; }}
               />
             </label>
             <label>

@@ -40,7 +40,7 @@ Keypad during questions: `1` next date · `2` last order · `3` documents · `4`
 | Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
 | Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
 
-- **Automated tests**: `npm test` — 259 tests across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, and signed Twilio webhooks.
+- **Automated tests**: `npm test` — 291 tests across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, and signed Twilio webhooks.
 - **Evaluations & docs**: [Grounding evaluation](docs/eval-results.md) (0 critical errors across 30 pairs), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
 - **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
 
