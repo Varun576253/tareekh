@@ -7,7 +7,7 @@ import type { Db, Role } from './db.js';
 import { lookupGlossaryTerm } from './glossary.js';
 import { detectIntent } from './intents.js';
 import type { Intent } from './intents.js';
-import { parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
+import { maskSensitiveNumbers, parseCaseChoice, parsePin, phoneSafeHindi, speakCaseNumber, spokenHindiDate, toSpokenHindi } from './numbers.js';
 import { canRouteOpenQuestion, localOpenQuestion, type Topic } from './open-question.js';
 import { generateCaseReply, groqConfigured, type CaseExchange } from './groq.js';
 import { legalAidDestination } from './telephony.js';
@@ -19,6 +19,8 @@ type Reminder = { id: number; callerId: number; caseId: number };
 type Language = 'hi' | 'en' | 'kn' | 'te';
 type Prompt = { text: string; gloss: string; english?: string; kannada?: string; telugu?: string };
 type Confirmation = { type: 'case'; choice: number } | { type: 'intent'; intent: Intent };
+
+export type CallbackTurn = { role: 'caller' | 'ai'; text: string; intent?: Intent };
 
 interface Session {
   id: string;
@@ -37,6 +39,7 @@ interface Session {
   digits: string;
   wrongPins: number;
   unheard: number;
+  clarified?: boolean;
   silences: number;
   touched: number;
   confirmation?: Confirmation;
@@ -325,6 +328,7 @@ export function createCallService(db: Db) {
   const openTurns = new WeakMap<Session, { question: string; topics: Topic[] }>();
   const generatedTurns = new WeakMap<Session, { history: CaseExchange[]; evidence: string; prompt: Prompt; source: Turn['source'] }>();
   const revisions = new WeakMap<Session, number>();
+  const sessionContexts = new Map<string, CallbackTurn[]>();
   const expiry = 15 * 60_000;
   const pinWindow = 60_000;
 
@@ -354,6 +358,13 @@ export function createCallService(db: Db) {
     }
   }
 
+  function appendContext(session: Session, entry: CallbackTurn) {
+    const clean = maskSensitiveNumbers(entry.text).trim();
+    if (!clean) return;
+    const prev = sessionContexts.get(session.id) ?? [];
+    sessionContexts.set(session.id, [...prev, { ...entry, text: clean.slice(0, 280) }].slice(-6));
+  }
+
   function reply(session: Session, prompt: Prompt, extra: Partial<Turn> = {}): Turn {
     const localized = session.language === 'en' ? prompt.english
       : session.language === 'kn' ? prompt.kannada
@@ -361,6 +372,9 @@ export function createCallService(db: Db) {
       : undefined;
     const spokenText = localized ?? (session.phone && prompt.text ? phoneSafeHindi(prompt.text) : prompt.text);
     session.lastText = spokenText;
+    if (session.stage !== 'pin' && extra.event !== 'callback' && spokenText.trim()) {
+      appendContext(session, { role: 'ai', text: spokenText, intent: extra.intent });
+    }
     saveSession(session);
     const caseContext = session.stage === 'questions' && session.link ? { caseLabel: session.link.label, court: session.link.court } : {};
     return { sessionId: session.id, stage: session.stage, language: session.language ?? 'hi', text: spokenText, gloss: localized ?? prompt.gloss, ...caseContext, ...extra };
@@ -393,7 +407,7 @@ export function createCallService(db: Db) {
     const lockKey = phoneHash ? `phone:${phoneHash}` : line;
     const now = Date.now();
     for (const [id, previous] of sessions) {
-      if (now - previous.touched > expiry) sessions.delete(id);
+      if (now - previous.touched > expiry) { sessions.delete(id); sessionContexts.delete(id); }
     }
     db.prepare('DELETE FROM call_sessions WHERE expires_at <= ?').run(now);
     for (const [key, attempt] of attempts) {
@@ -545,18 +559,21 @@ export function createCallService(db: Db) {
       const caseId = callerId === null ? null
         : links(callerId).find((link) => link.caseId === session.link?.caseId)?.caseId ?? null;
       const requestedAt = nowIso(db);
+      const turns = sessionContexts.get(session.id);
+      const contextJson = turns?.length ? JSON.stringify(turns) : null;
       db.transaction(() => {
         const match = db.prepare(`
           SELECT id FROM callbacks WHERE caller_id IS ? AND case_id IS ? AND reason = ? AND status = 'open'
           ORDER BY id DESC LIMIT 1
         `).get(callerId, caseId, reason) as { id: number } | undefined;
         if (match) {
-          db.prepare('UPDATE callbacks SET last_requested_at = ? WHERE id = ?').run(requestedAt, match.id);
+          db.prepare('UPDATE callbacks SET last_requested_at = ?, context_json = COALESCE(?, context_json) WHERE id = ?')
+            .run(requestedAt, contextJson, match.id);
         } else {
           db.prepare(`
-            INSERT INTO callbacks (caller_id, case_id, reason, created_at, last_requested_at, status)
-            VALUES (?, ?, ?, ?, ?, 'open')
-          `).run(callerId, caseId, reason, requestedAt, requestedAt);
+            INSERT INTO callbacks (caller_id, case_id, reason, created_at, last_requested_at, status, context_json)
+            VALUES (?, ?, ?, ?, ?, 'open', ?)
+          `).run(callerId, caseId, reason, requestedAt, requestedAt, contextJson);
         }
       }).immediate();
       session.callbackRequested = true;
@@ -718,6 +735,7 @@ export function createCallService(db: Db) {
     }
     session.touched = Date.now();
     session.unheard = 0;
+    session.clarified = false;
     session.silences = 0;
     session.confirmation = undefined;
     session.inputStarted = startedAt;
@@ -725,6 +743,7 @@ export function createCallService(db: Db) {
     session.lastIntent = undefined;
     session.more = false;
     session.lastFailure = undefined;
+    appendContext(session, { role: 'caller', text: question });
     openTurns.delete(session);
     generatedTurns.delete(session);
     const live = links(session.callerId!).find((item) => item.caseId === link.caseId);
@@ -953,6 +972,9 @@ export function createCallService(db: Db) {
       }
     }
     if (session.stage === 'ended') return reply(session, prompts.ended);
+    if (session.stage !== 'pin' && (kind === 'speech' || kind === 'text') && resolvedValue.trim()) {
+      appendContext(session, { role: 'caller', text: resolvedValue });
+    }
     const intent = resolvedIntent;
     if (kind === 'end' || (kind === 'key' && value === '#') || intent === 'end') {
       session.stage = 'ended';
@@ -1047,12 +1069,13 @@ export function createCallService(db: Db) {
       const link = choice === null ? undefined : authorized[choice - 1];
       if (!link) return askAgain(session);
       if (uncertain && !confirmedCase) {
-        if (session.unheard >= 1) return askAgain(session);
-        session.unheard++;
+        if (session.clarified) return askAgain(session);
+        session.clarified = true;
         session.confirmation = { type: 'case', choice: choice! };
         return reply(session, { english: `Did you say case number ${choice}?`, text: `मामला नंबर ${choice} कहा था?`, gloss: `Maamla number ${choice} kaha tha?` });
       }
       session.unheard = 0;
+      session.clarified = false;
       return choose(session, link);
     }
 
@@ -1060,8 +1083,8 @@ export function createCallService(db: Db) {
     if (uncertain && !confirmedIntent) {
       const label = confirmationLabels[picked];
       if (!label) return askAgain(session);
-      if (session.unheard >= 1) return askAgain(session);
-      session.unheard++;
+      if (session.clarified) return askAgain(session);
+      session.clarified = true;
       session.confirmation = { type: 'intent', intent: picked };
       return reply(session, { english: `Did you ask about ${picked.replaceAll("_", " ")}?`, text: `क्या आपने “${label.text}” पूछा?`, gloss: `Kya aapne “${label.gloss}” poochha?` });
     }
@@ -1070,11 +1093,13 @@ export function createCallService(db: Db) {
         const turn = openAnswer(session, resolvedValue, openTopics);
         if (turn) {
           session.unheard = 0;
+          session.clarified = false;
           return turn;
         }
       }
       if (picked === 'unknown') {
         session.unheard = 0;
+        session.clarified = false;
         return logged(session, 'unknown', reply(session, {
           text: 'इस सवाल का जवाब जाँचे हुए केस रिकॉर्ड में नहीं मिला। कोई और सवाल पूछिए, या स्वयंसेवक से मदद के लिए शून्य दबाइए।',
           gloss: 'Is sawaal ka jawaab jaanche hue case record mein nahi mila. Koi aur sawaal poochhiye, ya madad ke liye zero dabaaiye.',
@@ -1084,14 +1109,16 @@ export function createCallService(db: Db) {
         }, { answered: false }));
       }
     }
-    if (picked !== 'unknown') session.unheard = 0;
+    if (picked !== 'unknown') { session.unheard = 0; session.clarified = false; }
     return resolveIntent(session, picked, resolvedValue);
   }
 
   return {
     start, input, askCase,
+    stage(id: string, line: string) { return loadSession(line, id)?.stage; },
     reset() {
       sessions.clear();
+      sessionContexts.clear();
       attempts.clear();
       incoming.length = 0;
       db.prepare('DELETE FROM call_sessions').run();

@@ -11,6 +11,7 @@ export interface LiveEvent {
   stage: CallReply['stage'];
   language?: Language;
   intent?: string;
+  callerText?: string;
   text: string;
   gloss: string;
   answered?: boolean;
@@ -40,20 +41,29 @@ export function useLiveTurns(enabled: boolean) {
   return events;
 }
 
-export function LiveCallPanel({ language, events }: { language: Language; events: LiveEvent[] }) {
-  const items = events.filter((event) => event.channel === 'phone');
+export function LiveCallPanel({ language, events, channelFilter = 'phone' }: { language: Language; events: LiveEvent[]; channelFilter?: 'phone' | 'all' }) {
+  const items = channelFilter === 'all' ? events : events.filter((event) => event.channel === 'phone');
   const t = copy[language];
   const latest = items[items.length - 1];
-  const turns: Turn[] = items.map((event) => ({
-    role: 'service',
-    text: event.text,
-    gloss: event.gloss,
-    language: event.language,
-    meta: [
-      event.intent ? intentLabel(event.intent, language) : undefined,
-      event.delayMs !== undefined ? `${event.delayMs} ms` : undefined,
-    ].filter(Boolean).join(' · ') || undefined,
-  }));
+  const turns: Turn[] = items.flatMap((event) => {
+    const channelLabel = event.channel === 'phone' ? (language === 'hi' ? 'फ़ोन' : 'Phone') : (language === 'hi' ? 'सिम्युलेटर' : 'Simulator');
+    const result: Turn[] = [];
+    if (event.callerText) {
+      result.push({ role: 'user', text: event.callerText, meta: channelLabel });
+    }
+    result.push({
+      role: 'service',
+      text: event.text,
+      gloss: event.gloss,
+      language: event.language,
+      meta: [
+        channelFilter === 'all' ? channelLabel : undefined,
+        event.intent ? intentLabel(event.intent, language) : undefined,
+        event.delayMs !== undefined ? `${event.delayMs} ms` : undefined,
+      ].filter(Boolean).join(' · ') || undefined,
+    });
+    return result;
+  });
   const call: CallReply | null = latest
     ? {
         sessionId: 'live-phone',

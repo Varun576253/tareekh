@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { dateMentioned, describeDate, parseDate, reminderTime } from '../src/dates.js';
 import { GLOSSARY_ENTRIES, lookupGlossaryTerm } from '../src/glossary.js';
 import { detectIntent, type Intent } from '../src/intents.js';
-import { parseCaseChoice, parsePin, speakCaseNumber, toSpokenHindi } from '../src/numbers.js';
+import { maskSensitiveNumbers, parseCaseChoice, parsePin, speakCaseNumber, stripAmbientChatter, toSpokenHindi } from '../src/numbers.js';
 
 const utterances: Record<Intent, string[]> = {
   next_date: [
@@ -94,8 +94,17 @@ describe('PIN and case-choice recognition', () => {
   it.each([
     ['pehla', 1], ['पहला वाला', 1], ['पहला मामला', 1], ['1 दबाइए', 1], ['doosra case', 2], ['case number one', 1],
     ['इस नंबर 1', 1], ['मेरा केस नंबर 2 बताओ', 2],
-    ['२', 2], ['तीसरा', 3], ['0', null], ['1 2', null], ['order 1', null], ['neither', null],
+    ['अरे भाई एक मिनट रुकना, हाँ केस नंबर 1', 1], ['अच्छा पहला वाला बताओ', 1], ['जी केस नंबर दो', 2],
+    ['२', 2], ['तीसरा', 3], ['0', null], ['1 2', null], ['order 1', null], ['4 december', null], ['neither', null],
   ])('parses case choice %s', (input, expected) => expect(parseCaseChoice(input)).toBe(expected));
+
+  it('strips ambient rural chatter and masks sensitive numbers without harming case numbers', () => {
+    expect(stripAmbientChatter('अरे भाई एक मिनट रुकना, हाँ तो अगली तारीख़ कब है?')).toContain('अगली तारीख़ कब है?');
+    expect(detectIntent('अरे भाई एक मिनट रुकना, हाँ तो अगली तारीख़ कब है?')).toBe('next_date');
+    expect(detectIntent('hello madam please batana kya laana hai')).toBe('documents');
+    expect(maskSensitiveNumbers('मेरा पिन 4567 है और केस OS 214/2019 है')).toBe('मेरा पिन •••• है और केस OS 214/2019 है');
+    expect(maskSensitiveNumbers('फोन नंबर 9876543210 है')).toBe('फोन नंबर •••••••••• है');
+  });
 });
 
 describe('calendar dates and India reminder time', () => {

@@ -1,4 +1,5 @@
 import { lookupGlossaryTerm } from './glossary.js';
+import { stripAmbientChatter } from './numbers.js';
 
 export type AnswerIntent = 'next_date' | 'last_order' | 'documents' | 'attendance';
 export type Intent =
@@ -44,8 +45,7 @@ const patterns: [Exclude<Intent, 'unknown'>, RegExp][] = [
 const glossaryOverrideRe = /(?:kya\s*hota\s*hai|ka\s*matlab|matlab|kise\s*kehte|ka\s*hot|arth|samjhao|explain|what\s*(?:is|does)|क्या\s*होता\s*है|किसे\s*कहते|का\s*होत|मतलब|अर्थ|समझाओ|ಅರ್ಥ\s*ಏನು|ಎಂದರೇನು|ಏನು\s*ಎಂದರೆ|అర్థం\s*ఏమిటి|అంటే\s*ఏమిటి)/u;
 const glossaryAskRe = /(?:kya\s*(?:hota\s*)?hai|ka\s*matlab|matlab|kise\s*kehte|ka\s*hot|arth|samjhao|explain|what\s*(?:is|does)|क्या\s*(?:होता\s*)?है|किसे\s*कहते|का\s*होत|मतलब|अर्थ|समझाओ|ಅರ್ಥ\s*ಏನು|ಎಂದರೇನು|ಏನು\s*ಎಂದರೆ|అర్థం\s*ఏమిటి|అంటే\s*ఏమిటి)/u;
 
-export function detectIntent(text: string): Intent {
-  const normalized = text.normalize('NFC').toLowerCase().replace(/\u093c/gu, '').replace(/[^\p{L}\p{M}\d]+/gu, ' ').trim();
+function matchIntentText(normalized: string): Intent {
   const matched = patterns.find(([, pattern]) => pattern.test(normalized))?.[0];
   if (matched) {
     if ((matched === 'documents' || matched === 'court_info') && glossaryOverrideRe.test(normalized)
@@ -54,4 +54,13 @@ export function detectIntent(text: string): Intent {
   }
   if (glossaryAskRe.test(normalized) && lookupGlossaryTerm(normalized)) return 'glossary';
   return 'unknown';
+}
+
+export function detectIntent(text: string): Intent {
+  const normalize = (value: string) => value.normalize('NFC').toLowerCase().replace(/\u093c/gu, '').replace(/[^\p{L}\p{M}\d]+/gu, ' ').trim();
+  const raw = normalize(text);
+  const direct = matchIntentText(raw);
+  if (direct !== 'unknown') return direct;
+  const stripped = normalize(stripAmbientChatter(text));
+  return stripped && stripped !== raw ? matchIntentText(stripped) : 'unknown';
 }

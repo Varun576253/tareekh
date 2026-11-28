@@ -359,7 +359,7 @@ export function CallSimulator({ language, status }: { language: Language; status
         {liveMode ? <LiveCallPanel language={language} events={liveEvents} /> : <div className="call-evidence">
           <Transcript labels={t} language={language} turns={turns} call={call} interim={interim} entry={entry} pending={pending}
             repeat={canRepeat} onEntry={typeEntry} onSubmit={(value) => void send('text', value)} onPick={(number) => void send('key', String(number))} onRepeat={() => void send('key', '9')} />
-          <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'record_question', 'unknown'].includes(call.intent ?? ''))} />
+          <SourcePanel labels={t} language={language} source={call?.source} caseLabel={call?.caseLabel} court={call?.court} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'record_question', 'unknown'].includes(call.intent ?? ''))} />
         </div>}
       </div>
       <StatusBar labels={t} />

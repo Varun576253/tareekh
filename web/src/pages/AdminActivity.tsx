@@ -179,7 +179,21 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
                 <tr key={row.id}>
                   <th scope="row">{row.callerName || t('Unidentified caller')}</th>
                   <td>{row.caseNo || '—'}</td>
-                  <td>{row.reason.replaceAll('_', ' ')}</td>
+                  <td>
+                    <span>{row.reason.replaceAll('_', ' ')}</span>
+                    {!!row.context?.length && (
+                      <details className="callback-context" data-testid={`callback-context-${row.id}`}>
+                        <summary>{t('Conversation context')} ({row.context.length})</summary>
+                        <ul className="callback-turns">
+                          {row.context.map((turn, idx) => (
+                            <li key={idx}>
+                              <strong>{t(turn.role === 'caller' ? 'Caller' : 'Tareekh')}:</strong> {turn.text}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </td>
                   <td><time dateTime={row.lastRequestedAt} title={row.lastRequestedAt}>{formatDate(row.lastRequestedAt, lang, 'seconds')}</time></td>
                   <td><StatusBadge status={row.status} /></td>
                   <td>

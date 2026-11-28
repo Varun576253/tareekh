@@ -459,6 +459,20 @@ time, .date-card, .admin-table, .clock-current, .source-meta, .date-field-previe
   .demo-scenarios dl { right: 0; left: auto; }
 }
 
+.callback-context { margin-top: 6px; font-size: .82rem; color: var(--muted); }
+.callback-context summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+.callback-turns { margin: 6px 0 0; padding: 8px 10px; background: #f7f4ec; border: 1px solid var(--line); border-radius: 8px; list-style: none; display: grid; gap: 5px; max-width: 420px; }
+.callback-turns li { line-height: 1.38; color: var(--ink); }
+.dictate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: .92rem; }
+.dictate-btn { min-height: 32px !important; padding: 4px 10px !important; font-size: .84rem; }
+.dictate-btn.is-listening { border-color: #b45309; color: #92400e; background: #fef3c7; }
+
+@media print {
+  .site-header, .simulator-intro, .phone-column, .question-form, .prompt-chips, .intent-strip, .status-bar, .privacy-note, .copy-btn { display: none !important; }
+  .simulator-grid { display: block !important; }
+  .card { box-shadow: none !important; border: 1px solid #ccc !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

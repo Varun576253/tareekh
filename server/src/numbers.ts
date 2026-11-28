@@ -89,16 +89,42 @@ export function parsePin(text: string): string | null {
   return /^\d{4}$/u.test(compact) ? compact : null;
 }
 
+/** Removes common conversational lead-ins and rural ambient chatter before a question. */
+export function stripAmbientChatter(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/(?:(?:^|[,।!?]\s*)(?:अरे|अच्छा|हाँ\s*तो|हां\s*तो|सुनो|सुनिए|एक\s*मिनट(?:\s*रुक(?:ो|िए|ना))?|रुक(?:ो|िए|ना)|भाई|भैया|दीदी|मैडम|सर|देखो|देखिए|चुप\s*रह[ोिए]|hello|excuse me|one minute|wait(?:\s+a\s+minute)?|ok(?:ay)?|achha|accha|arey|haan\s*to|suno|bhaiya)(?:\s+(?:भाई|भैया|दीदी|मैडम|सर|एक\s*मिनट|रुक(?:ो|िए|ना)|चुप\s*रह[ोिए]|तो))*[,।!?\s]*)+/giu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Masks PIN/OTP digits and long numeric identifiers while leaving case/year numbers intact. */
+export function maskSensitiveNumbers(text: string): string {
+  return latinDigits(text)
+    .replace(/(?:\b(?:pin|otp)\b|पिन|ओटीपी)\s*(?:है|is|:|=)?\s*(?:\d[\s-]*){3,6}/giu, (m) => m.replace(/\d/g, '•'))
+    .replace(/(?:\d[\s-]*){3,6}(?=\s*(?:\b(?:pin|otp)\b|पिन|ओटीपी))/giu, (m) => m.replace(/\d/g, '•'))
+    .replace(/\b\d{6,}\b/g, (m) => '•'.repeat(m.length));
+}
+
 export function parseCaseChoice(text: string): number | null {
+  const cleaned = stripAmbientChatter(text);
+  const tokens = words(cleaned);
+  const nonCaseContext = new Set([
+    'order', 'आदेश', 'section', 'धारा', 'december', 'दिसंबर', 'january', 'जनवरी',
+    'november', 'नवंबर', 'rupees', 'रुपये', 'rs', 'page', 'पृष्ठ', 'notice', 'नोटिस',
+  ]);
+  if (tokens.some((token) => nonCaseContext.has(token))) return null;
   const ignored = new Set([
     'case', 'केस', 'मुकदमा', 'maamla', 'mamla', 'मामला', 'number', 'नंबर',
     'option', 'विकल्प', 'wala', 'waala', 'वाला', 'वाली', 'choose', 'दबाइए', 'dabaiye', 'dabaaiye',
     'is', 'this', 'my', 'the', 'please', 'open', 'select', 'pick', 'tell',
     'इस', 'यह', 'ये', 'वह', 'वो', 'मेरा', 'मेरी', 'अपना', 'खोलो', 'खोलिए', 'चुनिए', 'बताओ', 'बताइए', 'सुनाओ', 'सुनना', 'है', 'करो',
+    'haan', 'han', 'ji', 'ok', 'okay', 'achha', 'accha', 'arey', 'bhaiya', 'bhai', 'madam', 'sir', 'bata', 'batana', 'dijiye', 'kar', 'kijiye',
+    'हाँ', 'हां', 'जी', 'अच्छा', 'अरे', 'भाई', 'भैया', 'दीदी', 'मैडम', 'सर', 'बता', 'दीजिए', 'कर', 'कीजिए', 'का', 'की', 'के', 'को', 'में', 'से',
   ]);
-  const tokens = words(text).filter((word) => !ignored.has(word));
-  if (tokens.length !== 1) return null;
-  const word = tokens[0];
+  const remaining = tokens.filter((word) => !ignored.has(word));
+  if (remaining.length !== 1) return null;
+  const word = remaining[0];
   const value = ordinal.get(word) ?? Number(digits.get(word) ?? word);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }

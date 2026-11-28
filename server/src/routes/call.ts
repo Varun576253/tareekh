@@ -9,7 +9,7 @@ import { hashPhone, normalizePhone } from '../db.js';
 import { selectOpenTopics } from '../open-question.js';
 import { detectIntent } from '../intents.js';
 import { publishLiveTurn } from '../live.js';
-import { phoneSafeHindi } from '../numbers.js';
+import { phoneSafeHindi, maskSensitiveNumbers } from '../numbers.js';
 import { transcribe } from '../sarvam.js';
 import { CallError, dialFailurePrompt, isAllowedLanguageSwitch, type CallService } from '../session.js';
 import {
@@ -84,9 +84,32 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       ))) return res.status(400).json({ error: 'Invalid call input.' });
     const trimmed = value.trim();
     const cleanAlts = Array.isArray(alternatives) ? alternatives.map((item) => item.trim()).filter(Boolean) : undefined;
+    const priorStage = calls.stage(sessionId, callerLine(req));
+    const callerText = (kind === 'speech' || kind === 'text') && priorStage && priorStage !== 'pin' && trimmed
+      ? maskSensitiveNumbers(trimmed)
+      : undefined;
+    const emitSimTurn = (turn: ReturnType<CallService['input']>) => {
+      publishLiveTurn({
+        id: randomUUID(),
+        ts: new Date().toISOString(),
+        channel: 'simulator',
+        stage: turn.stage,
+        language: turn.language,
+        intent: turn.intent,
+        ...(callerText ? { callerText } : {}),
+        text: turn.text,
+        gloss: turn.gloss,
+        answered: turn.answered,
+        caseLabel: turn.caseLabel,
+        court: turn.court,
+        source: turn.source,
+        delayMs: Math.round(performance.now() - startedAt),
+      });
+      return turn;
+    };
     if (kind === 'speech' || kind === 'text') {
       const generated = await calls.askCase(callerLine(req), sessionId, trimmed, startedAt, confidence);
-      if (generated) return res.json(generated);
+      if (generated) return res.json(emitSimTurn(generated));
     }
     let override;
     let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
@@ -95,7 +118,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       && (confidence === undefined || confidence >= 0.55) && detectIntent(trimmed) === 'unknown' && !cleanAlts?.some((alt) => detectIntent(alt) !== 'unknown')) {
       ({ override, topics = [] } = await routeUnrecognizedQuestion(sessionId, callerLine(req), trimmed));
     }
-    res.json(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt, cleanAlts, topics));
+    res.json(emitSimTurn(calls.input(callerLine(req), sessionId, kind, trimmed, confidence, override, startedAt, cleanAlts, topics)));
   });
 
   router.post('/voice-webhook', express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
@@ -141,6 +164,8 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
 
     try {
       const logicStart = performance.now();
+      const priorStage = sessionId ? calls.stage(sessionId, line) : undefined;
+      const callerText = priorStage && priorStage !== 'pin' && !digits && speech ? maskSensitiveNumbers(speech) : undefined;
       let override;
       let topics: Awaited<ReturnType<typeof selectOpenTopics>> = [];
       const generated = sessionId && !digits && speech ? await calls.askCase(line, sessionId, speech, logicStart) : undefined;
@@ -169,6 +194,7 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
         stage: turn.stage,
         language: turn.language,
         intent: turn.intent,
+        ...(callerText ? { callerText } : {}),
         text: turn.text,
         gloss: turn.gloss,
         answered: turn.answered,

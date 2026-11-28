@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type DragEvent, type FormEvent
 import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
 import { AdminLanguage, useAdminText, type Language } from '../i18n';
+import { listenBrowser, voiceSupported, type Listening } from '../voice/stt';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminCase, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
 
 interface OrderSuggestion {
@@ -295,6 +296,35 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
   const [chosenOrder, setChosenOrder] = useState<number>();
   const [orderText, setOrderText] = useState('');
   const [dragging, setDragging] = useState(false);
+  const [dictating, setDictating] = useState(false);
+  const [dictateInterim, setDictateInterim] = useState('');
+  const dictation = useRef<Listening | null>(null);
+  const canDictate = voiceSupported(false);
+  useEffect(() => () => dictation.current?.abort(), []);
+
+  function toggleDictation() {
+    if (dictation.current) {
+      dictation.current.finish();
+      dictation.current = null;
+      setDictating(false);
+      setDictateInterim('');
+      return;
+    }
+    setDictating(true);
+    setDictateInterim('');
+    dictation.current = listenBrowser({
+      interim(text) { setDictateInterim(text); },
+      result(text) {
+        dictation.current = null;
+        setDictating(false);
+        setDictateInterim('');
+        const clean = text.trim();
+        if (clean) setOrderText((prev) => (prev ? `${prev.trim()}\n${clean}` : clean).slice(0, 8000));
+      },
+      silence() { dictation.current = null; setDictating(false); setDictateInterim(''); },
+      error() { dictation.current = null; setDictating(false); setDictateInterim(''); },
+    }, lang === 'hi' ? 'hi' : 'en');
+  }
   const orders = data.orders.filter((order) => order.caseId === current.id).sort((a, b) => b.id - a.id);
   const order = orders.find(({ id }) => id === chosenOrder) ?? orders[0];
   const facts = data.facts.filter((fact) => fact.caseId === current.id);
@@ -404,8 +434,23 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
                 onChange={(e) => { void loadOrderFile(e.target.files?.[0]); e.target.value = ''; }}
               />
             </label>
-            <label>
-              {t('Order text')}
+            <div className="dictate-row">
+              <span>{t('Order text')}</span>
+              {canDictate && (
+                <button
+                  type="button"
+                  className={`button light-button dictate-btn${dictating ? ' is-listening' : ''}`}
+                  disabled={busy}
+                  data-testid="dictate-order"
+                  onClick={toggleDictation}
+                >
+                  <Icon name="mic" size={15} />
+                  {t(dictating ? 'Stop dictation' : 'Dictate order')}
+                </button>
+              )}
+            </div>
+            {dictating && <p className="field-help" role="status">{dictateInterim || t('Listening… speak the court order note')}</p>}
+            <label aria-label={t('Order text')}>
               <textarea
                 required
                 name="rawText"

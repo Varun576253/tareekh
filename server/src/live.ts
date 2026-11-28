@@ -7,6 +7,7 @@ export type LiveTurnEvent = {
   stage: string;
   language?: 'hi' | 'en' | 'kn' | 'te';
   intent?: string;
+  callerText?: string;
   text: string;
   gloss: string;
   answered?: boolean;

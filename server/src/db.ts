@@ -112,6 +112,7 @@ export function openDatabase(path = process.env.DB_PATH || 'data/tareekh.db'): D
   ensureColumn(db, 'cases', 'cnr', 'TEXT');
   ensureColumn(db, 'cases', 'created_at', 'TEXT');
   ensureColumn(db, 'callbacks', 'last_requested_at', 'TEXT');
+  ensureColumn(db, 'callbacks', 'context_json', 'TEXT');
   ensureColumn(db, 'call_log', 'verified_answer', 'INTEGER');
   ensureColumn(db, 'call_log', 'fallback_used', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn(db, 'call_log', 'latency_ms', 'REAL');

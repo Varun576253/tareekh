@@ -346,7 +346,7 @@ export function Admin({ status }: { status: Status | null }) {
                     <p>{t('Anonymised live turns streamed from the carrier webhook without phone numbers or PINs.')}</p>
                   </div>
                 </div>
-                <LiveCallPanel language={adminLang} events={liveEvents} />
+                <LiveCallPanel language={adminLang} events={liveEvents} channelFilter="all" />
               </section>
             )}
             {section === 'cases' && <AdminRecords data={data} mutate={mutate} busy={busy} initialCaseId={selectedCaseId} />}

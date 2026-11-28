@@ -241,4 +241,18 @@ describe('call turns', () => {
       if (draft) expect(dateMentioned(draft.quote, draft.value)).toBe(true);
     }
   });
+
+  it('stores privacy-safe conversation context on callbacks without leaking PINs', () => {
+    const { sessionId } = calls.start('handoff-line', false);
+    calls.input('handoff-line', sessionId, 'text', '4567');
+    calls.input('handoff-line', sessionId, 'text', 'अगली तारीख़ कब है');
+    const cb = calls.input('handoff-line', sessionId, 'key', '0');
+    expect(cb.event).toBe('callback');
+    const row = db.prepare('SELECT reason, context_json FROM callbacks ORDER BY id DESC LIMIT 1').get() as { reason: string; context_json: string };
+    expect(row.reason).toBe('Conflicting records');
+    const parsed = JSON.parse(row.context_json) as { role: string; text: string }[];
+    expect(parsed.some((turn) => turn.role === 'caller' && turn.text.includes('अगली तारीख़'))).toBe(true);
+    expect(parsed.some((turn) => turn.role === 'ai' && turn.text.includes('रिकॉर्ड में अलग-अलग'))).toBe(true);
+    expect(row.context_json).not.toContain('4567');
+  });
 });

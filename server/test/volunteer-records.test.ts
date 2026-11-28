@@ -60,6 +60,8 @@ it('creates a case through the authenticated desk and timestamps live callback r
     expect(Math.abs(Date.parse(added.createdAt) - started)).toBeLessThan(5000);
     expect(desk.callbacks).toHaveLength(1);
     const callback = desk.callbacks[0];
+    expect(callback.context?.some((turn: { role: string; text: string }) => turn.role === 'caller' && turn.text.includes('callback'))).toBe(true);
+    expect(JSON.stringify(callback.context)).not.toContain('1234');
     expect(Date.parse(callback.createdAt)).toBeGreaterThanOrEqual(started);
     expect(Date.parse(callback.lastRequestedAt)).toBeGreaterThan(Date.parse(callback.createdAt));
     expect(Date.parse(callback.lastRequestedAt)).toBeLessThanOrEqual(Date.now());

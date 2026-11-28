@@ -60,6 +60,12 @@ export interface Reminder {
   confirmedAt?: string;
 }
 
+export interface CallbackTurn {
+  role: 'caller' | 'ai';
+  text: string;
+  intent?: string;
+}
+
 export interface Callback {
   id: number;
   callerId?: number;
@@ -70,6 +76,7 @@ export interface Callback {
   createdAt: string;
   lastRequestedAt: string;
   status: 'open' | 'resolved';
+  context?: CallbackTurn[];
 }
 
 export interface AdminData {

@@ -16,13 +16,14 @@ function HighlightedOrder({ text, quote }: { text: string; quote?: string }) {
   );
 }
 
-export function SourcePanel({ source, blocked, labels: t, language, summaryText }: {
-  source?: Source; blocked: boolean; labels: Copy; language: Language; summaryText?: string;
+export function SourcePanel({ source, blocked, labels: t, language, summaryText, caseLabel, court }: {
+  source?: Source; blocked: boolean; labels: Copy; language: Language; summaryText?: string; caseLabel?: string; court?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
+  const headerLine = [caseLabel, court].filter(Boolean).join(' · ');
   const shareText = source && summaryText
-    ? `${summaryText}\n(${source.kind === 'metadata' ? t.sourceMetadata : t.sourceOrder}: ${formatDate(source.date, language)} · ${source.reviewer})`
+    ? `${headerLine ? `${headerLine}\n` : ''}${summaryText}\n(${source.kind === 'metadata' ? t.sourceMetadata : t.sourceOrder}: ${formatDate(source.date, language)} · ${source.reviewer} · 15100)`
     : '';
 
   async function copyUpdate() {
@@ -64,6 +65,9 @@ export function SourcePanel({ source, blocked, labels: t, language, summaryText 
                   >
                     <Icon name="messages" size={13} />{t.shareWhatsapp}
                   </a>
+                  <button className="copy-btn" type="button" data-testid="print-slip" onClick={() => window.print()}>
+                    <Icon name="document" size={13} />{t.printSlip}
+                  </button>
                 </div>
               )}
             </div>

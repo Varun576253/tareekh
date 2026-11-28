@@ -177,9 +177,16 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
         attempts: row.attempts, deliveryNote: row.delivery_note ?? undefined, confirmedAt: row.confirmed_at ?? undefined,
         attemptHistory: attemptHistory.all(row.id),
       })),
-      callbacks: db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
-        a.reason, a.created_at AS createdAt, COALESCE(a.last_requested_at, a.created_at) AS lastRequestedAt, a.status FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
-        LEFT JOIN cases k ON k.id = a.case_id ORDER BY lastRequestedAt DESC, a.id DESC`).all(),
+      callbacks: (db.prepare(`SELECT a.id, a.caller_id AS callerId, a.case_id AS caseId, c.name AS callerName, k.case_no AS caseNo,
+        a.reason, a.created_at AS createdAt, COALESCE(a.last_requested_at, a.created_at) AS lastRequestedAt, a.status, a.context_json AS contextJson
+        FROM callbacks a LEFT JOIN callers c ON c.id = a.caller_id
+        LEFT JOIN cases k ON k.id = a.case_id ORDER BY lastRequestedAt DESC, a.id DESC`).all() as (Record<string, unknown> & { contextJson?: string | null })[]).map(({ contextJson, ...row }) => {
+        let context: unknown;
+        if (typeof contextJson === 'string' && contextJson) {
+          try { context = JSON.parse(contextJson); } catch { /* ignore invalid stored json */ }
+        }
+        return Array.isArray(context) && context.length ? { ...row, context } : row;
+      }),
       telephony: telephony.status(),
       audit: verifyReviewAudit(db),
       metrics: {
