@@ -146,6 +146,29 @@ describe('call turns', () => {
     expect(calls.input('helper-line', helper.sessionId, 'speech', 'कौन सा कोर्ट है?', 0.95).answered).toBe(false);
   });
 
+  it('skips the language trap, switches English/Hindi at any point, and replies in Awadhi when addressed in Awadhi', () => {
+    const call = calls.start('lang-test', { chooseLanguage: true });
+    expect(calls.input('lang-test', call.sessionId, 'text', '1234')).toMatchObject({ stage: 'pick', language: 'hi' });
+    expect(calls.input('lang-test', call.sessionId, 'key', '1').stage).toBe('questions');
+
+    const dateTurn = calls.input('lang-test', call.sessionId, 'speech', 'हमका कब जाय का है?', 0.94);
+    expect(dateTurn).toMatchObject({ intent: 'next_date', answered: true, language: 'hi' });
+    expect(dateTurn.text).toContain('4 दिसंबर 2026');
+    expect(dateTurn.text).toContain('बा।');
+
+    const docTurn = calls.input('lang-test', call.sessionId, 'speech', 'कागद का लाए का बा?', 0.94);
+    expect(docTurn).toMatchObject({ intent: 'documents', answered: true });
+    expect(docTurn.text).toContain('दाखिल करे के बा');
+
+    const enSwitch = calls.input('lang-test', call.sessionId, 'text', 'English');
+    expect(enSwitch.language).toBe('en');
+    expect(enSwitch.text).toContain('certified copy of khatauni');
+
+    const hiSwitch = calls.input('lang-test', call.sessionId, 'text', 'Hindi');
+    expect(hiSwitch.language).toBe('hi');
+    expect(hiSwitch.text).toContain('खतौनी की प्रमाणित प्रति दाखिल करनी है');
+  });
+
   it('handles 15100 transfer, safety replies, glossary, and phone-number lockout across CallSids', () => {
     const start = calls.start('sid-1', false);
     const money = calls.input('sid-1', start.sessionId, 'speech', 'paise maang rahe hain', 0.95);

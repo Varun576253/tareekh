@@ -1,6 +1,7 @@
-import { useEffect, useRef, type FormEvent } from 'react';
-import type { CallReply } from '../api';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { CallReply, Source } from '../api';
 import { copy, intentLabel, type Copy, type Language } from '../i18n';
+import { DateCard } from './DateCard';
 import { Icon } from './Icon';
 
 export interface Turn {
@@ -9,6 +10,10 @@ export interface Turn {
   gloss?: string;
   language?: Language;
   meta?: string;
+  hearingDate?: string;
+  caseLabel?: string;
+  court?: string;
+  source?: Source;
 }
 
 interface TranscriptProps {
@@ -28,9 +33,13 @@ interface TranscriptProps {
   onRepeat(): void;
 }
 
-export function Transcript({ labels: t, language, turns, call, interim, entry, pending, repeat, readOnly, emptyText, onEntry, onSubmit, onPick, onRepeat }: TranscriptProps) {
+export function Transcript({
+  labels: t, language, turns, call, interim, entry, pending, repeat, readOnly, emptyText, onEntry, onSubmit, onPick, onRepeat,
+}: TranscriptProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const keepFocus = useRef(false);
+  const [showMore, setShowMore] = useState(false);
   const stage = call?.stage;
   const promptLanguage = call?.language ?? language;
   const promptCopy = copy[promptLanguage];
@@ -40,69 +49,197 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
 
   useEffect(() => {
     const panel = scroll.current;
-    if (panel) panel.scrollTop = panel.scrollHeight;
+    if (!panel) return;
+    const last = panel.lastElementChild as HTMLElement | null;
+    if (last?.classList.contains('has-date-card')) {
+      panel.scrollTop = Math.max(0, last.offsetTop - 8);
+    } else {
+      panel.scrollTop = panel.scrollHeight;
+    }
   }, [turns.length, interim, pending]);
+
+  useEffect(() => {
+    if (!pending && keepFocus.current) {
+      keepFocus.current = false;
+      field.current?.focus({ preventScroll: true });
+    }
+  }, [pending, turns.length]);
+
+  useEffect(() => {
+    if (stage !== 'questions') setShowMore(false);
+  }, [stage]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (entry.trim()) onSubmit(entry.trim());
+    if (entry.trim()) {
+      keepFocus.current = true;
+      field.current?.focus({ preventScroll: true });
+      onSubmit(entry.trim());
+    }
   }
 
   return (
     <section className="card transcript" data-testid="call-transcript" aria-labelledby="transcript-title">
-      <header className="card-title">
-        <span className="heading-icon"><Icon name="messages" size={21} /></span>
-        <div>
+      <header className="card-title transcript-header">
+        <div className="transcript-title-group">
           <h2 id="transcript-title">{t.transcript}</h2>
           <p>{t.transcriptSub}</p>
         </div>
-        {call?.caseLabel && active && <span className="active-case-pill" data-testid="active-case-pill">{call.caseLabel}{call.court ? ` · ${call.court}` : ''}</span>}
-        {repeat && active && <button className="icon-button repeat-answer" type="button" onClick={onRepeat} aria-label={t.repeat} title={t.repeat} disabled={pending} data-testid="repeat-answer"><Icon name="refresh" size={19}/></button>}
+        <div className="transcript-header-actions">
+          {call?.caseLabel && active && (
+            <span className="active-case-pill" data-testid="active-case-pill">
+              {call.caseLabel}{call.court ? ` · ${call.court}` : ''}
+            </span>
+          )}
+          {repeat && active && (
+            <button
+              className="icon-button repeat-answer"
+              type="button"
+              onClick={onRepeat}
+              aria-label={t.repeat}
+              title={t.repeat}
+              disabled={pending}
+              data-testid="repeat-answer"
+            >
+              <Icon name="refresh" size={19} />
+            </button>
+          )}
+        </div>
       </header>
+
       <div className="conversation" ref={scroll} role="log" aria-live="polite" aria-relevant="additions">
-        {!turns.length && !pending && <div className="empty-transcript">
-          <span className="empty-wave"><Icon name="waveform" size={26} /></span>
-          <p>{emptyText ?? t.placeholder}</p>
-          {!readOnly && <ul className="empty-steps"><li>{t.step1}</li><li>{t.step2}</li><li>{t.step3}</li></ul>}
-        </div>}
+        {!turns.length && !pending && (
+          <div className="empty-transcript">
+            <p>{emptyText ?? t.placeholder}</p>
+            {!readOnly && (
+              <ul className="empty-steps">
+                <li>{t.step1}</li>
+                <li>{t.step2}</li>
+                <li>{t.step3}</li>
+              </ul>
+            )}
+          </div>
+        )}
         {turns.map((turn, index) => (
-          <div className={`turn ${turn.role}`} key={index}>
+          <div className={`turn ${turn.role}${turn.hearingDate ? ' has-date-card' : ''}`} key={index}>
+            {turn.hearingDate && (
+              <DateCard
+                hearingDate={turn.hearingDate}
+                caseLabel={turn.caseLabel}
+                court={turn.court}
+                source={turn.source}
+                language={turn.language ?? language}
+                readOnly={readOnly}
+                disabled={pending}
+                onAsk={(prompt) => onSubmit(prompt)}
+              />
+            )}
             <div className="turn-name">
-              {turn.role === 'service' ? <><Icon name="waveform" size={14} />{t.tareekh}</> : t.you}
+              {turn.role === 'service' ? t.tareekh : t.you}
               {turn.meta && <span className="turn-meta">{turn.meta}</span>}
             </div>
             <p lang={turn.role === 'service' ? turn.language ?? 'hi' : undefined}>{turn.text}</p>
             {turn.gloss && turn.gloss !== turn.text && <p className="gloss" lang="hi-Latn">{turn.gloss}</p>}
           </div>
         ))}
-        {interim && <div className="turn user interim"><div className="turn-name">{t.speechStart}</div><p>{privateEntry ? '● ● ● ●' : interim}</p></div>}
+        {interim && (
+          <div className="turn user interim">
+            <div className="turn-name">{t.speechStart}</div>
+            <p>{privateEntry ? '● ● ● ●' : interim}</p>
+          </div>
+        )}
         {pending && <p className="working-state"><span />{t.working}</p>}
       </div>
-      {active && !readOnly && <>
-        {stage === 'pin' && <p className="voice-hint"><Icon name="mic" size={14} />{t.pinExample}</p>}
-        {stage === 'language' && <div className="case-buttons" role="group" aria-label={language === 'hi' ? 'जवाब की भाषा' : 'Reply language'}>
-          <button className="button light-button" type="button" data-testid="reply-hindi" lang="hi" disabled={pending} onClick={() => onPick(1)}>हिंदी</button>
-          <button className="button light-button" type="button" data-testid="reply-english" lang="en" disabled={pending} onClick={() => onPick(2)}>English</button>
-        </div>}
-        {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
-          {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}
-        </div>}
-        {stage === 'questions' && <div className="prompt-chips" role="group" lang={promptLanguage} aria-label={promptCopy.sayOrTap}>
-          <span className="prompt-chips-label">{promptCopy.sayOrTap}:</span>
-          {promptCopy.quickPrompts.map((prompt) => (
-            <button key={prompt} className="prompt-chip" type="button" disabled={pending} onClick={() => onSubmit(prompt)}>{prompt}</button>
-          ))}
-        </div>}
-        <form className="question-form" onSubmit={submit}>
-          {privateEntry && <Icon name="lock" size={17} />}
-          <input ref={field} data-testid="question-input" aria-label={t.typeLabel} value={entry} type={privateEntry ? 'password' : 'text'} inputMode={privateEntry ? 'numeric' : undefined}
-            autoComplete="off" maxLength={privateEntry ? 80 : 300} onChange={(event) => onEntry(event.target.value)} placeholder={placeholder} />
-          <button className="button primary-button" data-testid="send-question" type="submit" disabled={pending || !entry.trim()}>{t.send}</button>
-        </form>
-      </>}
+
+      {active && !readOnly && (
+        <div className="transcript-controls">
+          {stage === 'pin' && <p className="voice-hint">{t.pinExample}</p>}
+          {stage === 'pick' && !!call?.cases?.length && (
+            <div className="case-buttons" aria-label={t.choose}>
+              {call.cases.map(({ number, label }) => (
+                <button
+                  key={number}
+                  className="button light-button"
+                  type="button"
+                  data-testid={`case-${number}`}
+                  disabled={pending}
+                  onClick={() => onPick(number)}
+                >
+                  {number}. {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {stage === 'questions' && (
+            <div className="prompt-chips" role="group" lang={promptLanguage} aria-label={promptCopy.sayOrTap}>
+              <span className="prompt-chips-label">{promptCopy.sayOrTap}:</span>
+              {promptCopy.quickPrompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  className="prompt-chip"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onSubmit(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="prompt-chip more-prompts-toggle"
+                aria-expanded={showMore}
+                data-testid="more-questions-toggle"
+                onClick={() => setShowMore((value) => !value)}
+              >
+                {promptCopy.morePromptsLabel}
+              </button>
+              {showMore && promptCopy.morePrompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  className="prompt-chip secondary-chip"
+                  type="button"
+                  disabled={pending}
+                  onClick={() => onSubmit(prompt)}
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          )}
+          <form className="question-form" onSubmit={submit}>
+            {privateEntry && <Icon name="lock" size={17} />}
+            <input
+              ref={field}
+              data-testid="question-input"
+              aria-label={t.typeLabel}
+              value={entry}
+              type={privateEntry ? 'password' : 'text'}
+              inputMode={privateEntry ? 'numeric' : undefined}
+              autoComplete="off"
+              maxLength={privateEntry ? 80 : 300}
+              onChange={(event) => onEntry(event.target.value)}
+              placeholder={placeholder}
+            />
+            <button
+              className="button primary-button"
+              data-testid="send-question"
+              type="submit"
+              disabled={pending || !entry.trim()}
+            >
+              {t.send}
+            </button>
+          </form>
+        </div>
+      )}
+
       <div className={`intent-strip${call?.intent ? ' has-intent' : ''}`}>
-        <Icon name={call?.intent ? 'check' : 'info'} size={16}/>
-        {call?.intent ? <span>{t.understood} <strong data-testid="intent-chip">{intentLabel(call.intent, language)}</strong></span> : <span>{t.noIntent}</span>}
+        <span>
+          {call?.intent ? (
+            <>
+              {t.understood} <strong data-testid="intent-chip">{intentLabel(call.intent, language)}</strong>
+            </>
+          ) : t.noIntent}
+        </span>
       </div>
     </section>
   );

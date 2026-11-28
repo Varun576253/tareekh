@@ -146,11 +146,13 @@ it('handles signed Twilio inbound flow, Saaras <Record> speech, deletion, lockou
     const sessionId = startXml.match(/sessionId=([a-f0-9-]+)/i)?.[1]!;
     expect(sessionId).toBeTruthy();
 
-    // Enter PIN, choose Hindi, then choose the first case.
-    const languageRes = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', SpeechResult: 'एक दो तीन चार' });
-    expect(await languageRes.text()).toContain('For English replies');
-    await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', Digits: '1' });
+    // Enter PIN directly into case selection (default Hindi), then choose the first case.
+    const pickRes = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', SpeechResult: 'एक दो तीन चार' });
+    const pickXml = await pickRes.text();
+    expect(pickXml).toContain('numDigits="1"');
+    expect(pickXml).toContain('<Play>https://tareekh.example/api/audio/');
     const saved = db.prepare('SELECT data_json FROM call_sessions WHERE id = ?').get(sessionId) as { data_json: string };
+    expect(JSON.parse(saved.data_json).stage).toBe('pick');
     expect(saved.data_json).not.toContain('एक दो तीन चार');
     expect(saved.data_json).not.toContain('lastQuery');
     const pickedRes = await postWebhook(`/api/call/voice-webhook?sessionId=${sessionId}`, { CallSid: 'CA-rec', From: '+919900004101', Digits: '1' });
@@ -356,20 +358,14 @@ it('recovers misheard PINs, case choices, and Hindi intents from speech alternat
     const start = await fetch(host + '/api/call/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const { sessionId } = await start.json() as { sessionId: string };
 
-    // Top transcript misheard as text, second alternative has spoken PIN
+    // Top transcript misheard as text, second alternative has spoken PIN (defaults to Hindi pick stage)
     const pinRes = await fetch(host + '/api/call/input', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, kind: 'speech', value: 'ek do teen chara', confidence: 0.85, alternatives: ['एक दो तीन चार'] }),
     });
-    const pinBody = await pinRes.json() as { stage: string };
-    expect(pinBody.stage).toBe('language');
-    const chosen = await fetch(host + '/api/call/input', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, kind: 'key', value: '1' }),
-    });
-    expect(await chosen.json()).toMatchObject({ stage: 'pick', language: 'hi' });
+    const pinBody = await pinRes.json() as { stage: string; language: string };
+    expect(pinBody).toMatchObject({ stage: 'pick', language: 'hi' });
 
     // Misheard case choice recovered from alternatives
     const pickRes = await fetch(host + '/api/call/input', {

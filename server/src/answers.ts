@@ -254,12 +254,31 @@ const englishFailures = {
   restricted: 'Your access covers the next hearing date. Press zero or say callback for help.',
 };
 
-function unavailable(reason: Failure): Answer {
-  const [text, gloss] = failures[reason];
+const awadhiFailures: Record<Failure, [string, string]> = {
+  missing: [
+    'ई सवाल के जवाब जाँचल रिकॉर्ड में अभी नाहीं मिलल। स्वयंसेवक से बात करे खातिर शून्य दबाईं या कॉलबैक बोलीं।',
+    'I sawaal ke jawaab jaanchal record mein abhi naahin milal. Swayamsevak se baat kare khaatir zero dabaiye ya callback boliye.',
+  ],
+  stale: [
+    'रिकॉर्ड पुरान बा। दोबारा जाँच के बादे जानकारी दीहल जा सकत बा। स्वयंसेवक से बात करे खातिर शून्य दबाईं या कॉलबैक बोलीं।',
+    'Record puraan ba. Dobara jaanch ke baade jaankari deehal ja sakat ba. Swayamsevak se baat kare khaatir zero dabaiye ya callback boliye.',
+  ],
+  conflict: [
+    'रिकॉर्ड में अलग-अलग जानकारी बा। स्वयंसेवक से जाँच करावे खातिर शून्य दबाईं या कॉलबैक बोलीं।',
+    'Record mein alag-alag jaankari ba. Swayamsevak se jaanch karaawe khaatir zero dabaiye ya callback boliye.',
+  ],
+  restricted: [
+    'ई नंबर पर खाली अगली तारीख बतावे के अनुमति बा। मदद खातिर शून्य दबाईं या कॉलबैक बोलीं।',
+    'I number par khaali agli tareekh bataawe ke anumati ba. Madad khaatir zero dabaiye ya callback boliye.',
+  ],
+};
+
+function unavailable(reason: Failure, dialect: 'hi' | 'awadhi' = 'hi'): Answer {
+  const [text, gloss] = (dialect === 'awadhi' ? awadhiFailures : failures)[reason];
   return { text, gloss, english: englishFailures[reason], answered: false, reason };
 }
 
-function dateAnswer(date: string, source: Source, restricted: boolean, phone = false): Answer {
+function dateAnswer(date: string, source: Source, restricted: boolean, phone = false, dialect: 'hi' | 'awadhi' = 'hi'): Answer {
   const hearing = describeDate(date);
   const checked = describeDate(indiaDate(source.verifiedAt));
   const sourceDate = describeDate(source.date);
@@ -268,43 +287,63 @@ function dateAnswer(date: string, source: Source, restricted: boolean, phone = f
   const sourceDateHi = phone ? spokenHindiDate(source.date) : sourceDate.hindi;
   const origin = source.kind === 'order' ? 'आदेश' : 'केस रिकॉर्ड';
   const originGloss = source.kind === 'order' ? 'aadesh' : 'case record';
-  const rawText = 'अगली तारीख ' + hearingHi + ', ' + hearing.weekdayHindi + ' है। यह ' + sourceDateHi
-    + ' के ' + origin + ' से है, ' + checkedHi + ' को जाँचा गया। फिर से: ' + hearingHi + '।';
+  const rawText = dialect === 'awadhi'
+    ? 'अगली तारीख ' + hearingHi + ', ' + hearing.weekdayHindi + ' बा। ई ' + sourceDateHi + ' के ' + origin + ' से बा, ' + checkedHi + ' के जाँचल गवा। फिर से: ' + hearingHi + '।'
+    : 'अगली तारीख ' + hearingHi + ', ' + hearing.weekdayHindi + ' है। यह ' + sourceDateHi
+      + ' के ' + origin + ' से है, ' + checkedHi + ' को जाँचा गया। फिर से: ' + hearingHi + '।';
+  const gloss = dialect === 'awadhi'
+    ? 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' ba. I ' + sourceDate.latin
+      + ' ke ' + originGloss + ' se ba, ' + checked.latin + ' ke jaanchal gawa. Phir se: ' + hearing.latin + '.'
+    : 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' hai. Yeh ' + sourceDate.latin
+      + ' ke ' + originGloss + ' se hai, ' + checked.latin + ' ko jaancha gaya. Phir se: ' + hearing.latin + '.';
   return {
     answered: true,
     english: 'Your next hearing is on ' + hearing.latin + '. The ' + (source.kind === 'order' ? 'order' : 'case record') + ' is dated ' + sourceDate.latin + ' and was checked on ' + checked.latin + '.',
     text: phone ? phoneSafeHindi(rawText) : rawText,
-    gloss: 'Agli tareekh ' + hearing.latin + ', ' + hearing.weekdayLatin + ' hai. Yeh ' + sourceDate.latin
-      + ' ke ' + originGloss + ' se hai, ' + checked.latin + ' ko jaancha gaya. Phir se: ' + hearing.latin + '.',
+    gloss,
     source: restricted ? { ...source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : source,
   };
 }
 
 type SpokenLine = { text: string; gloss: string; english: string };
 
-function partyLabel(party: PartyRole | null, role: Role): SpokenLine {
-  if (party === role) return { text: 'आपको', gloss: 'Aapko', english: 'You' };
-  if (party === 'plaintiff') return { text: 'वादी को', gloss: 'Vaadi ko', english: 'The plaintiff' };
-  if (party === 'defendant') return { text: 'प्रतिवादी को', gloss: 'Prativaadi ko', english: 'The defendant' };
+function partyLabel(party: PartyRole | null, role: Role, dialect: 'hi' | 'awadhi' = 'hi'): SpokenLine {
+  if (party === role) return dialect === 'awadhi'
+    ? { text: 'रउआ के', gloss: 'Raua ke', english: 'You' }
+    : { text: 'आपको', gloss: 'Aapko', english: 'You' };
+  if (party === 'plaintiff') return dialect === 'awadhi'
+    ? { text: 'वादी के', gloss: 'Vaadi ke', english: 'The plaintiff' }
+    : { text: 'वादी को', gloss: 'Vaadi ko', english: 'The plaintiff' };
+  if (party === 'defendant') return dialect === 'awadhi'
+    ? { text: 'प्रतिवादी के', gloss: 'Prativaadi ke', english: 'The defendant' }
+    : { text: 'प्रतिवादी को', gloss: 'Prativaadi ko', english: 'The defendant' };
   return { text: '', gloss: '', english: '' };
 }
 
-function documentLine(fact: FactRow, role: Role): SpokenLine | null {
+function documentLine(fact: FactRow, role: Role, dialect: 'hi' | 'awadhi' = 'hi'): SpokenLine | null {
   const value = valueOf(fact);
   if (!fact.party_role || typeof value.name !== 'string' || !value.name.trim() || typeof value.gloss !== 'string' || !value.gloss.trim()
     || typeof value.certified !== 'boolean' || (value.action !== 'file' && value.action !== 'bring')) return null;
-  const party = partyLabel(fact.party_role, role);
+  const party = partyLabel(fact.party_role, role, dialect);
   const noun = value.name.trim() + (value.certified ? ' की प्रमाणित प्रति' : '');
   const gloss = value.gloss.trim() + (value.certified ? ' ki pramanit prati' : '');
-  const action = value.action === 'file' ? 'दाखिल करनी है' : 'लानी है';
-  const actionGloss = value.action === 'file' ? 'daakhil karni hai' : 'laani hai';
+  const action = dialect === 'awadhi'
+    ? (value.action === 'file' ? 'दाखिल करे के बा' : 'लइके आवे के बा')
+    : (value.action === 'file' ? 'दाखिल करनी है' : 'लानी है');
+  const actionGloss = dialect === 'awadhi'
+    ? (value.action === 'file' ? 'daakhil kare ke ba' : 'laike aawe ke ba')
+    : (value.action === 'file' ? 'daakhil karni hai' : 'laani hai');
   return { text: party.text + ' ' + noun + ' ' + action + '।', gloss: party.gloss + ' ' + gloss + ' ' + actionGloss + '.', english: party.english + ' must ' + value.action + ' ' + (value.certified ? 'a certified copy of ' : '') + value.gloss.trim() + '.' };
 }
 
-function attendanceLine(fact: FactRow, role: Role): SpokenLine | null {
+function attendanceLine(fact: FactRow, role: Role, dialect: 'hi' | 'awadhi' = 'hi'): SpokenLine | null {
   if (!fact.party_role || valueOf(fact).personal !== true) return null;
-  const party = partyLabel(fact.party_role, role);
-  return {
+  const party = partyLabel(fact.party_role, role, dialect);
+  return dialect === 'awadhi' ? {
+    text: 'आदेश के हिसाब से ' + party.text + ' खुद हाज़िर होखे के बा।',
+    english: party.english + ' must appear in person, according to the order.',
+    gloss: 'Aadesh ke hisaab se ' + party.gloss.toLowerCase() + ' khud haazir hokhe ke ba.',
+  } : {
     text: 'आदेश के मुताबिक ' + party.text + ' खुद हाज़िर होना है।',
     english: party.english + ' must appear in person, according to the order.',
     gloss: 'Aadesh ke mutabik ' + party.gloss.toLowerCase() + ' khud haazir hona hai.',
@@ -329,40 +368,52 @@ const noDocument: SpokenLine = {
   english: 'The reviewed record does not specify any documents.',
   gloss: 'Is record mein kisi kagaz ka zikr nahi hai.',
 };
+const noDocumentAwadhi: SpokenLine = {
+  text: 'ई रिकॉर्ड में कउनो कागद के ज़िकिर नाहीं बा।',
+  english: 'The reviewed record does not specify any documents.',
+  gloss: 'I record mein kauno kagad ke zikir naahin ba.',
+};
 const noAttendance: SpokenLine = {
   text: 'इस आदेश में आपके खुद हाज़िर होने के बारे में कुछ नहीं लिखा। वकील से पुष्टि करें।',
   english: 'The order does not say whether you must appear in person. Please confirm with your lawyer.',
   gloss: 'Is order mein aapke khud hazir hone ke baare mein kuch nahi likha. Vakil se pushti karein.',
 };
+const noAttendanceAwadhi: SpokenLine = {
+  text: 'ई आदेश में रउआ के खुद हाज़िर होखे के बारे में कुछ नाहीं लिखल बा। वकील से पक्का कइ लीं।',
+  english: 'The order does not say whether you must appear in person. Please confirm with your lawyer.',
+  gloss: 'I aadesh mein raua ke khud haazir hokhe ke baare mein kuchh naahin likhal ba. Vakil se pakka kai leen.',
+};
 
 export function buildAnswer(db: Db, options: {
-  caseId: number; role: Role; intent: AnswerIntent; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
+  caseId: number; role: Role; intent: AnswerIntent; now?: string; scope?: 'full' | 'next_date'; phone?: boolean; dialect?: 'hi' | 'awadhi';
 }): Answer {
-  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false } = options;
-  if (scope === 'next_date' && intent !== 'next_date') return unavailable('restricted');
+  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false, dialect = 'hi' } = options;
+  if (scope === 'next_date' && intent !== 'next_date') return unavailable('restricted', dialect);
   if (intent === 'next_date') {
     const next = getVerifiedNextDate(db, caseId, now);
-    return next.ok ? dateAnswer(next.date, next.source, scope === 'next_date', phone) : unavailable(next.reason);
+    return next.ok ? dateAnswer(next.date, next.source, scope === 'next_date', phone, dialect) : unavailable(next.reason, dialect);
   }
 
   const latest = db.prepare('SELECT * FROM orders WHERE case_id = ? ORDER BY order_date DESC, id DESC LIMIT 1')
     .get(caseId) as OrderRow | undefined;
-  if (!latest) return unavailable('missing');
+  if (!latest) return unavailable('missing', dialect);
   const kind: FactKind = intent === 'documents' ? 'document' : intent === 'last_order' ? 'direction' : 'attendance';
   const facts = readFacts(db, caseId, kind, latest.id);
   const failure = validateFacts(facts, caseId, now);
-  if (failure) return unavailable(failure);
+  if (failure) return unavailable(failure, dialect);
   const source = sourceFromFact(facts[0]);
   const date = describeDate(source.date);
   const dateHi = phone ? spokenHindiDate(source.date) : date.hindi;
   let lines: (SpokenLine | null)[];
   if (intent === 'last_order') {
-    lines = [{ text: dateHi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.', english: 'The order dated ' + date.latin + ' says:' }];
+    lines = [dialect === 'awadhi'
+      ? { text: dateHi + ' के आदेश में ई लिखल बा।', gloss: date.latin + ' ke aadesh mein i likhal ba.', english: 'The order dated ' + date.latin + ' says:' }
+      : { text: dateHi + ' के आदेश में यह लिखा है।', gloss: date.latin + ' ke aadesh mein yeh likha hai.', english: 'The order dated ' + date.latin + ' says:' }];
     lines.push(...facts.map((fact) => directionLine(fact, role)));
     for (const relatedKind of ['document', 'attendance'] as const) {
       const related = readFacts(db, caseId, relatedKind, latest.id);
       if (!validateFacts(related, caseId, now) && related.every((fact) => valueOf(fact).none !== true)) {
-        const reviewedLines = related.map((fact) => relatedKind === 'document' ? documentLine(fact, role) : attendanceLine(fact, role));
+        const reviewedLines = related.map((fact) => relatedKind === 'document' ? documentLine(fact, role, dialect) : attendanceLine(fact, role, dialect));
         if (reviewedLines.every(Boolean)) lines.push(...reviewedLines);
       }
     }
@@ -370,7 +421,11 @@ export function buildAnswer(db: Db, options: {
     if (nextDate.ok && readFacts(db, caseId, 'next_date', latest.id).some((fact) => valueOf(fact).date === nextDate.date)) {
       const hearing = describeDate(nextDate.date);
       const hearingHi = phone ? spokenHindiDate(nextDate.date) : hearing.hindi;
-      lines.push({
+      lines.push(dialect === 'awadhi' ? {
+        text: 'आदेश में अगली तारीख ' + hearingHi + ' लिखल बा।',
+        english: 'The order lists ' + hearing.latin + ' as the next hearing date.',
+        gloss: 'Aadesh mein agli tareekh ' + hearing.latin + ' likhal ba.',
+      } : {
         text: 'आदेश में अगली तारीख ' + hearingHi + ' दर्ज है।',
         english: 'The order lists ' + hearing.latin + ' as the next hearing date.',
         gloss: 'Aadesh mein agli tareekh ' + hearing.latin + ' darj hai.',
@@ -386,17 +441,21 @@ export function buildAnswer(db: Db, options: {
     }
   } else {
     const absent = facts.filter((fact) => valueOf(fact).none === true && fact.party_role === null);
-    if (absent.length && absent.length !== facts.length) return unavailable('conflict');
+    if (absent.length && absent.length !== facts.length) return unavailable('conflict', dialect);
     if (absent.length) {
-      lines = [intent === 'documents' ? noDocument : noAttendance];
+      lines = [intent === 'documents'
+        ? (dialect === 'awadhi' ? noDocumentAwadhi : noDocument)
+        : (dialect === 'awadhi' ? noAttendanceAwadhi : noAttendance)];
     } else if (intent === 'documents') {
-      lines = facts.map((fact) => documentLine(fact, role));
+      lines = facts.map((fact) => documentLine(fact, role, dialect));
     } else {
-      lines = facts.map((fact) => attendanceLine(fact, role));
-      if (role !== 'family_helper' && !facts.some((fact) => fact.party_role === role)) lines.push(noAttendance);
+      lines = facts.map((fact) => attendanceLine(fact, role, dialect));
+      if (role !== 'family_helper' && !facts.some((fact) => fact.party_role === role)) {
+        lines.push(dialect === 'awadhi' ? noAttendanceAwadhi : noAttendance);
+      }
     }
   }
-  if (lines.some((line) => !line)) return unavailable('missing');
+  if (lines.some((line) => !line)) return unavailable('missing', dialect);
   const joined = lines.map((line) => line!.text).join(' ');
   return {
     text: phone ? phoneSafeHindi(joined) : joined,
@@ -420,13 +479,13 @@ export function buildDirectionAnswers(db: Db, caseId: number, role: Role): Answe
 }
 
 export function buildSummaryAnswer(db: Db, options: {
-  caseId: number; role: Role; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
+  caseId: number; role: Role; now?: string; scope?: 'full' | 'next_date'; phone?: boolean; dialect?: 'hi' | 'awadhi';
 }): Answer {
-  const { caseId, role, now = nowIso(db), scope = 'full', phone = false } = options;
-  if (scope === 'next_date') return unavailable('restricted');
-  const next = buildAnswer(db, { caseId, role, intent: 'next_date', now, scope, phone });
+  const { caseId, role, now = nowIso(db), scope = 'full', phone = false, dialect = 'hi' } = options;
+  if (scope === 'next_date') return unavailable('restricted', dialect);
+  const next = buildAnswer(db, { caseId, role, intent: 'next_date', now, scope, phone, dialect });
   if (!next.answered) return next;
-  const order = buildAnswer(db, { caseId, role, intent: 'last_order', now, scope, phone });
+  const order = buildAnswer(db, { caseId, role, intent: 'last_order', now, scope, phone, dialect });
   if (!order.answered) return order;
   const text = `${next.text} ${order.text}`;
   return {
@@ -438,68 +497,78 @@ export function buildSummaryAnswer(db: Db, options: {
   };
 }
 
-export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'next_date' = 'full', phone = false): Answer {
-  if (scope === 'next_date') return unavailable('restricted');
+export function buildCourtInfoAnswer(db: Db, caseId: number, scope: 'full' | 'next_date' = 'full', phone = false, dialect: 'hi' | 'awadhi' = 'hi'): Answer {
+  if (scope === 'next_date') return unavailable('restricted', dialect);
   const row = db.prepare('SELECT case_no, cnr, court, plaintiff, defendant FROM cases WHERE id = ?')
     .get(caseId) as { case_no: string; cnr: string | null; court: string; plaintiff: string; defendant: string } | undefined;
-  if (!row) return unavailable('missing');
+  if (!row) return unavailable('missing', dialect);
   const spoken = speakCaseNumber(row.case_no);
   const english = 'Your case number is ' + row.case_no + '. It is listed at ' + row.court + '.' + (row.cnr ? ' The CNR is ' + row.cnr + '.' : '');
+  const prefix = dialect === 'awadhi' ? 'रउआ के मामला' : 'आपका मामला';
+  const prefixGloss = dialect === 'awadhi' ? 'Raua ke maamla' : 'Aapka maamla';
+  const suffix = dialect === 'awadhi' ? 'बा। ई' : 'है। यह';
+  const suffixGloss = dialect === 'awadhi' ? 'ba. I' : 'hai. Yeh';
+  const courtEnd = dialect === 'awadhi' ? 'में चलत बा।' : 'में चल रहा है।';
+  const courtEndGloss = dialect === 'awadhi' ? 'mein chalat ba.' : 'mein chal raha hai.';
   if (phone) {
-    const cnrNote = row.cnr ? ` सी एन आर ${speakCaseNumber(row.cnr).hindi} है।` : '';
-    const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
+    const cnrNote = row.cnr ? ` सी एन आर ${speakCaseNumber(row.cnr).hindi} ${dialect === 'awadhi' ? 'बा' : 'है'}।` : '';
+    const cnrGloss = row.cnr ? ` CNR ${row.cnr} ${dialect === 'awadhi' ? 'ba' : 'hai'}.` : '';
     return {
       answered: true,
       english,
-      text: phoneSafeHindi(`आपका मामला ${spoken.hindi} है। यह ${row.court} में चल रहा है।${cnrNote}`),
-      gloss: `Aapka maamla ${spoken.gloss} (${row.case_no}) hai. Yeh ${row.court} mein chal raha hai.${cnrGloss}`,
+      text: phoneSafeHindi(`${prefix} ${spoken.hindi} ${suffix} ${row.court} ${courtEnd}${cnrNote}`),
+      gloss: `${prefixGloss} ${spoken.gloss} (${row.case_no}) ${suffixGloss} ${row.court} ${courtEndGloss}${cnrGloss}`,
     };
   }
-  const cnrNote = row.cnr ? ` सी एन आर ${row.cnr} है।` : '';
-  const cnrGloss = row.cnr ? ` CNR ${row.cnr} hai.` : '';
+  const cnrNote = row.cnr ? ` सी एन आर ${row.cnr} ${dialect === 'awadhi' ? 'बा' : 'है'}।` : '';
+  const cnrGloss = row.cnr ? ` CNR ${row.cnr} ${dialect === 'awadhi' ? 'ba' : 'hai'}.` : '';
   return {
     answered: true,
     english,
-    text: `आपका मामला ${spoken.hindi} (${row.case_no}) है। यह ${row.court} में चल रहा है।${cnrNote}`,
-    gloss: `Aapka maamla ${spoken.gloss} (${row.case_no}) hai. Yeh ${row.court} mein chal raha hai.${cnrGloss}`,
+    text: `${prefix} ${spoken.hindi} (${row.case_no}) ${suffix} ${row.court} ${courtEnd}${cnrNote}`,
+    gloss: `${prefixGloss} ${spoken.gloss} (${row.case_no}) ${suffixGloss} ${row.court} ${courtEndGloss}${cnrGloss}`,
   };
 }
 
 export function buildShortAnswer(db: Db, options: {
-  caseId: number; role: Role; intent: AnswerIntent | 'summary' | 'court_info'; now?: string; scope?: 'full' | 'next_date'; phone?: boolean;
+  caseId: number; role: Role; intent: AnswerIntent | 'summary' | 'court_info'; now?: string; scope?: 'full' | 'next_date'; phone?: boolean; dialect?: 'hi' | 'awadhi';
 }): Answer {
-  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false } = options;
+  const { caseId, role, intent, now = nowIso(db), scope = 'full', phone = false, dialect = 'hi' } = options;
   if (intent === 'next_date') {
     const next = getVerifiedNextDate(db, caseId, now);
-    if (!next.ok) return unavailable(next.reason);
+    if (!next.ok) return unavailable(next.reason, dialect);
     const hearing = describeDate(next.date);
     const hearingHi = phone ? spokenHindiDate(next.date) : hearing.hindi;
-    const text = `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है। फिर से: ${hearingHi}।`;
+    const text = dialect === 'awadhi'
+      ? `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} बा। फिर से: ${hearingHi}।`
+      : `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है। फिर से: ${hearingHi}।`;
     return {
       answered: true,
       text: phone ? phoneSafeHindi(text) : text,
-      gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai. Phir se: ${hearing.latin}.`,
+      gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} ${dialect === 'awadhi' ? 'ba' : 'hai'}. Phir se: ${hearing.latin}.`,
       english: 'Your next hearing is on ' + hearing.latin + '.',
       source: scope === 'next_date' ? { ...next.source, text: 'Verified hearing date: ' + hearing.latin, supportingText: undefined } : next.source,
     };
   }
   if (intent === 'summary') {
     const next = getVerifiedNextDate(db, caseId, now);
-    if (!next.ok) return unavailable(next.reason);
+    if (!next.ok) return unavailable(next.reason, dialect);
     const hearing = describeDate(next.date);
     const hearingHi = phone ? spokenHindiDate(next.date) : hearing.hindi;
-    const docs = buildAnswer(db, { caseId, role, intent: 'documents', now, scope, phone });
-    const docText = docs.answered && !docs.text.includes('किसी कागज़ का ज़िक्र नहीं') ? ` ${docs.text}` : '';
-    const docGloss = docs.answered && !docs.gloss.includes('kisi kagaz ka zikr nahi') ? ` ${docs.gloss}` : '';
-    const text = `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है।${docText} फिर से: ${hearingHi}।`;
+    const docs = buildAnswer(db, { caseId, role, intent: 'documents', now, scope, phone, dialect });
+    const docText = docs.answered && !docs.text.includes('किसी कागज़ का ज़िक्र नहीं') && !docs.text.includes('कउनो कागद के ज़िकिर नाहीं') ? ` ${docs.text}` : '';
+    const docGloss = docs.answered && !docs.gloss.includes('kisi kagaz ka zikr nahi') && !docs.gloss.includes('kauno kagad ke zikir naahin') ? ` ${docs.gloss}` : '';
+    const text = dialect === 'awadhi'
+      ? `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} बा।${docText} फिर से: ${hearingHi}।`
+      : `अगली तारीख ${hearingHi}, ${hearing.weekdayHindi} है।${docText} फिर से: ${hearingHi}।`;
     return {
       answered: true,
       text: phone ? phoneSafeHindi(text) : text,
-      gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} hai.${docGloss} Phir se: ${hearing.latin}.`,
+      gloss: `Agli tareekh ${hearing.latin}, ${hearing.weekdayLatin} ${dialect === 'awadhi' ? 'ba' : 'hai'}.${docGloss} Phir se: ${hearing.latin}.`,
       english: 'Your next hearing is on ' + hearing.latin + '.' + (docs.answered ? ' ' + docs.english : ''),
       source: docs.source ?? next.source,
     };
   }
-  if (intent === 'court_info') return buildCourtInfoAnswer(db, caseId, scope, phone);
-  return buildAnswer(db, { caseId, role, intent, now, scope, phone });
+  if (intent === 'court_info') return buildCourtInfoAnswer(db, caseId, scope, phone, dialect);
+  return buildAnswer(db, { caseId, role, intent, now, scope, phone, dialect });
 }

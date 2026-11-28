@@ -38,9 +38,8 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
   return (
     <section className="phone" aria-label={t.line} data-testid="phone-panel">
       <div className="phone-top">
-        <div className="line-icon"><Icon name="phone" size={20} /></div>
         <div className="line-label"><h2>{t.line}</h2><p>{t.lineSub}</p></div>
-        <Icon name="signal" size={20} />
+        <Icon name="signal" size={18} />
       </div>
 
       <div className="phone-mic-area">

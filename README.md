@@ -1,83 +1,49 @@
 # Tareekh
 
-Tareekh is a Hindi phone-service prototype for civil litigants in Sitapur. A caller uses a private PIN and asks when their case is listed, what happened last time, what papers the order names, or whether it explicitly directs them to appear. Each answer comes from a volunteer-reviewed fact with a dated source. When the record is missing, expired, or contradictory, the call offers a volunteer callback. The browser simulator uses twelve synthetic cases.
+Tareekh is a Hindi and Awadhi phone-service prototype for civil litigants in Sitapur, answering next hearing dates, last orders, required papers, and personal-appearance directions from volunteer-reviewed records. When a record is missing, expired, or contradictory, the call offers a volunteer callback.
 
-![Call simulator showing the verified hearing date and its source](deck/assets/call-simulator.png)
+![Call simulator showing the court-diary date card and verified source](deck/assets/call-simulator.png)
 
-## Run the demo
+## Run and rehearse
 
 ```bash
 docker compose up --build
 ```
 
-Open [the call simulator](http://localhost:8080) or [the volunteer desk](http://localhost:8080/admin). The volunteer demo password is `tareekh-demo`. Compose seeds a SQLite volume on the first boot, and its health endpoint is `/api/health`.
+Open [the call simulator](http://localhost:8080) or [the volunteer desk](http://localhost:8080/admin) (demo password: `tareekh-demo`). For a local run on Node.js 22+: `npm ci && npm run build && npm start`. Set `CLOCK=demo` to rehearse with the November 2026 test clock.
 
-For a local run with Node.js 22 or newer, use `npm ci`, `npm run build`, then `npm start`. The local database is `data/tareekh.db` by default. For a fresh rehearsal alongside your existing run, set `DB_PATH` to a new writable file and `PORT` to a free port. Both runs use the server’s current time by default and display timestamps in IST. Set `CLOCK=demo` explicitly to rehearse with the November 2026 test clock.
+1. Start a call (or click **मिस्ड कॉल टेस्ट करें**), say **“एक दो तीन चार”** (or dial `1234`), and pick **“पहला”** (`OS 214/2019`).
+2. Ask **“अगली तारीख़ कब है?”** (or Awadhi **“हमका कब जाय का है?”**) and **“क्या लाना है?”**. Tareekh reports **Friday, 4 December 2026** on the court-diary card and **a certified copy of the khatauni** for the plaintiff, with the supporting order underlined.
+3. Open `/admin` with `tareekh-demo`, correct **OS 370/2021** from 6 Dec to 4 Dec, and advance the test clock to **3 Dec 2026, 6:00 pm IST**. Return to the simulator, answer the incoming reminder, and enter **5678** to hear the corrected date.
+4. Start a new call with **6789**, ask for the next date, then say **“किसी से बात करनी है”** (or press `0`). The stale record triggers a volunteer callback request in the desk.
 
-## The first minute
+The call defaults to Hindi (replying in Devanagari Awadhi when addressed in Awadhi) and switches to English or Hindi anytime when the caller says `"English"` or `"Hindi"`. The language layer was tested with Kannada and Telugu, so other states can be added (`REPLY_LANGUAGES=hi,en` by default).
 
-1. Start a call—or click **Try missed-call ringback** (`मिस्ड कॉल टेस्ट करें`) to simulate a zero-balance missed-call callback. Use Chrome or Edge on localhost or HTTPS. Allow microphone access when prompted, then say **“Ek do teen chaar”** (spoken `"double"` digits and `"twelve thirty four"` also work). You can also enter `1234` using the keypad or typed fallback.
-2. Choose **हिंदी** or **English** for replies, then say **“Pehla”** or **“Pehla maamla”** to choose **OS 214/2019** (shown in the active case pill). Ask **“Agli tareekh kab hai?”**, Awadhi **“Hamka kab jaay ka hai?”**, or tap a quick prompt chip. The sample answer is **Friday, 4 December 2026**. The source panel highlights the exact supporting words in the 20 November order.
-3. Ask **“Pichhli baar kya hua?”**, **“Kya lana hai?”**, **“Poori jaankari batao”** (keypad **5**) for a combined pre-hearing brief, or **“Warrant kya hota hai?”** for plain-Hindi legal glossary explainers. You can also ask **“Kaun sa court hai?”** (reads the 16-character CNR) or **“Kya poochh sakte hain?”**.
-4. Say **“Dheere bolo”** / **“Mujhe kuch samajh nahi aaya”** (or toggle **0.75× Slow voice**) for a shorter, slower repeat, **“Case jeetungi?”** or press **8** for **15100** free NALSA legal aid, test safety replies (`"Paise maang rahe hain"` / `"Mujhe dhamki mil rahi hai"` → `112`), and **“Kisi se baat karni hai”** to queue a callback. Say **“Band karo”** or press **#** to hang up.
+## Demo PINs and keypad
 
-The keypad uses **1** for the next date, **2** for the last order, **3** for documents, **4** for personal attendance, **5** for the full pre-hearing brief, **8** for 15100 legal aid, **9** to repeat, and **0** for help/callback (also available while picking a case). The transcript shows answers in the selected reply language and includes Roman Hindi for Hindi answers.
+| PIN | Scenario | PIN | Scenario |
+| --- | --- | --- | --- |
+| `1234` | Ramkali, two cases (`OS 214/2019`, `OS 508/2022`) | `6789` | Asha, expired review |
+| `2345` | Second Ramkali with her own case | `7890` | Order gives no document direction |
+| `3456` | Latest order unavailable | `8901` | Explicit personal appearance |
+| `4567` | Conflicting dates in order and register | `9012` | Defendant caller, plaintiff document |
+| `5678` | Gulab, corrected date and reminders | `1122` | Family helper, next date only |
+| `2233` | Reminder permission withdrawn | | |
 
-| PIN | Synthetic scenario |
-| --- | --- |
-| `1234` | Ramkali, two authorised case choices |
-| `2345` | A different Ramkali with her own case |
-| `3456` | Latest order unavailable |
-| `4567` | Conflicting dates in order and case register |
-| `5678` | Gulab, corrected date and reminder history |
-| `6789` | Asha, verification expired |
-| `7890` | Reviewed order gives no document direction |
-| `8901` | Explicit personal appearance |
-| `9012` | Defendant caller, document belongs to plaintiff |
-| `1122` | Family helper authorised to hear the date only |
-| `2233` | Reminder permission withdrawn |
+Keypad during questions: `1` next date · `2` last order · `3` documents · `4` attendance · `5` full brief · `8` 15100 legal aid · `9` repeat · `0` callback · `#` hang up.
 
-### Rehearse the date correction
+## Providers and proof
 
-To enter a new case, open **Case records** in the volunteer desk and choose **Add a case record**. Once saved, add the court order and follow the review steps before its facts are available to callers.
+| Component | Provider | Notes |
+| --- | --- | --- |
+| Case-record Q&A & intent classification | Groq (`GROQ_API_KEY`) | Searches approved records/orders with passage-ID grounding; synthetic data only in demo |
+| Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
+| Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
 
-For the fixed-date rehearsal, run with `CLOCK=demo`. In the volunteer desk, choose **Case records**, select **OS 370/2021**, and correct the date from **6 December** to **4 December 2026**. Enter a reviewer, expiry after 4 December, and the evidence for the correction. Check the previous row is cancelled and the new one is scheduled for **3 December, 6:00 pm IST**.
+- **Automated tests**: `npm test` — 259 tests across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, and signed Twilio webhooks.
+- **Evaluations & docs**: [Grounding evaluation](docs/eval-results.md) (0 critical errors across 30 pairs), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
+- **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
 
-In **Reminders**, advance the test clock to **3 December 2026, 6:00 pm IST**. On the simulator, answer the incoming reminder and enter **5678**. Choose a reply language to hear the corrected date. The fresh dataset also has Ramkali's reminder due at that time. Use **1234** if answering that one.
+## Limits
 
-## How it works
-
-```text
-Browser mic / typed input / keypad
-              │
-              ▼
-Call state → PIN + consent → reply language → authorised case → question
-                                                │
-                                                ▼
-                                Reviewed fact + source + expiry
-                                    │                     │
-                              Hindi or English reply     Callback offer
-
-Volunteer desk → reviewed order or correction → SQLite → consented reminders
-```
-
-TypeScript runs in both the React simulator and the Express server. The server keeps case orders separate from case-register updates, computes weekdays, and answers in the selected language. The call can combine facts or retrieve a specific direction from the reviewed order. Try “Was the other side’s lawyer there?” or “When should I go back to court and what paperwork should I file?” The review status, source date, party role and expiry gate the answer—including full pre-hearing briefs (`summary`), 16-character CNR court info (`court_info`), a 20-term Hindi legal glossary, 15100 NALSA handoff, and money/OTP/112 safety replies. Logs record recognised intent and outcome without storing audio, PINs or utterance text, and surface anonymised **Call activity & grounding** metrics in the volunteer desk. Volunteers can record consent separately, store a reviewed legal-aid contact per caller, use server-assisted UP order-sheet extraction (`Suggest from order` supporting `Put up on`, `Fixed for`, `PE/DE`, and Hindi `दिनांक ... को पेश हो`) before manual approval, trigger immediate `date_changed` alerts, cancel reminders by withdrawing consent, and delete a synthetic enrolment.
-
-## Integrations and validation
-
-- Set `GROQ_API_KEY` to enable case-record conversations. Tareekh searches approved facts and reviewed orders linked to the caller’s authorised case. The model receives the relevant passages and up to three recent question-and-answer turns. It retries incomplete or empty answers with a second Groq model and uses passage IDs to attach the original source. Use synthetic records when testing with cloud model APIs.
-
-The glossary uses the Code of Civil Procedure's distinction between preliminary and final decrees and its description of adjournment. The eCourts guide describes the CNR as a 16-character case identifier. [Code of Civil Procedure, section 2(2) and Order XVII](https://www.indiacode.nic.in/bitstream/123456789/2191/1/eng.pdf) · [eCourts Services guide](https://services.ecourts.gov.in/App/apphelp.html)
-
-- The browser provides speech recognition and synthesis where supported, with live voice-bar feedback, manual stop-to-send interim capture, and adjustable `0.75×` / `0.95×` playback pacing. Chrome and Edge differ by installed voices, permissions, network and operating system. Recognition may use the browser vendor's service. Use the keypad for a private PIN and typed fallback or quick prompt chips for rehearsal when microphone access fails.
-- Optional `SARVAM_API_KEY` enables server-side Saaras `v4` transcription after sign-in (with live RMS mic level metering) and Bulbul `v3` spoken responses (plus disk-cached fixed prompts under `data/audio` and per-turn `/api/audio/:turnId.wav` playback with a 2.5 s timeout and `<Record>` Saaras transcription on the phone path when `PHONE_STT=saaras`). After PIN verification, choose Hindi or English for replies. The microphone detects either spoken language with Sarvam. With browser-only recognition, choose the microphone language separately. For unfamiliar questions, Sarvam can select relevant record fields from the question text. The app assembles the reply from reviewed facts and offers a volunteer callback when it cannot verify an answer. The key stays on the server. The simulator works without it. [Sarvam speech API](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe), [Sarvam synthesis API](https://docs.sarvam.ai/api-reference/text-to-speech/convert)
-- `TELEPHONY_PROVIDER=twilio`, `TELEPHONY_ACCOUNT_ID`, `TELEPHONY_API_TOKEN`, `TELEPHONY_FROM_NUMBER`, and `PUBLIC_BASE_URL` configure live inbound/outbound calls (`POST /api/call/voice-webhook`, `POST /api/call/dial-status`, `POST /api/call/missed-call-webhook`, `/api/live` synthetic-only SSE feed with `DEMO_RESET=1`, SQLite `call_sessions` persistence, answering-machine detection `MachineDetection=Enable`, `SAY_VOICE` fallback, optional `LEGAL_AID_DIAL` bridge, `CALL_HOURS=any` gated on `DEMO_RESET=1`, phone-hash lookup/15-min lockout, Twilio signature check, and a 1-minute scheduler in live clock mode). The call webhooks and reminder status callback require a valid Twilio signature when the provider is configured. Use an HTTPS origin in `PUBLIC_BASE_URL`. For a ringback line, configure its incoming webhook to `POST /api/call/missed-call-webhook`. For outbound reminders and callbacks, set a random `PHONE_HASH_SALT`, a separate 32-byte hex `PHONE_CONTACT_KEY`, and enrol a consented destination in the desk. Set `VOLUNTEER_PHONE` to a verified line for volunteer callbacks. The simulator runs without provider credentials.
-- `npm test` runs deterministic intent (including the 150+ phrase `utterances.json` corpus), glossary, date, spoken-Hindi, session, signed Twilio phone-flow, UP order-extraction, VoiceXML, and grounding tests, including a 30-pair factual evaluation. See [the evaluation report](docs/eval-results.md) and [the five-user test sheet](docs/user-test-sheet.md).
-
-Tareekh has synthetic case data, a manually advanced clock, a single demo volunteer account, and simulated callback and reminder delivery. It gives record explanations only. A real pilot would require a legal-aid partner, access controls by assigned case, secure consented contact storage, verified directory information, and operational review and callback capacity.
-
-Wispr Flow activity for the submission is recorded from the team’s own usage history. The repository has no confirmed usage records to report yet.
-
-## Optional HTTPS demo hosting
-
-For a short-lived synthetic preview, create a **Blueprint** in Render from the branch containing [render.yaml](render.yaml). It creates a free Docker web service, checks `/api/health`, and generates an `ADMIN_PASSWORD`. The signed-in **Reset demo** controls restore the sample records and are available only on the simulated clock with telephony disabled. Share the volunteer password separately with authorised reviewers. When the HTTPS service is ready, verify the health endpoint, one full call, the source panel and volunteer sign-in. Rehearse after a cold start. Free services sleep after inactivity and reset their SQLite filesystem on restart, so use the packaged seed and keep the local demo ready. Keep the service provisioned through the team's review window. [Render Docker setup](https://render.com/docs/docker), [Render free service limits](https://render.com/docs/free)
+Tareekh uses synthetic case records, a manually advanced test clock, a single demo volunteer password, and simulated reminder/callback delivery when telephony credentials are absent. A real pilot requires a legal-aid partner, per-case access controls, encrypted consented contact storage, and India-hosted or record-only inference for sensitive filings.

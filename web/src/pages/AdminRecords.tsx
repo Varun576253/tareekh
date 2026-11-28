@@ -1,7 +1,7 @@
-import { useAdminText } from '../i18n';
-import { useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useRef, useState, type DragEvent, type FormEvent } from 'react';
 import { api, formatDate } from '../api';
 import { Icon } from '../components/Icon';
+import { AdminLanguage, useAdminText } from '../i18n';
 import { factNames, futureDate, reviewExpiry, roleNames, type AdminCase, type AdminData, type AdminMutation, type Fact, type FactKind, type Order } from './adminTypes';
 
 interface OrderSuggestion {
@@ -16,11 +16,46 @@ export function StatusBadge({ status }: { status: string }) {
   return <span className={`admin-badge ${status.replaceAll(' ', '-')}`}>{t(status)}</span>;
 }
 
-function factPreview(fact: Fact, t: (text: string) => string) {
-  if (fact.value.none) return t("The reviewed order contains no explicit direction.");
-  if (fact.kind === 'next_date') return formatDate(String(fact.value.date));
-  if (fact.kind === 'attendance') return t("Personal attendance explicitly required.");
-  if (fact.kind === 'document') return `${fact.value.certified ? t("Certified copy · ") : ''}${String(fact.value.gloss || fact.value.name || '')} · ${fact.value.action}`;
+function DateInputField({
+  label,
+  name,
+  required,
+  defaultValue = '',
+  testId,
+}: {
+  label: string;
+  name: string;
+  required?: boolean;
+  defaultValue?: string;
+  testId?: string;
+}) {
+  const lang = useContext(AdminLanguage);
+  const [val, setVal] = useState(defaultValue);
+  useEffect(() => { setVal(defaultValue); }, [defaultValue]);
+  return (
+    <label>
+      {label}
+      <div className="date-field-wrap">
+        <input
+          required={required}
+          name={name}
+          type="date"
+          lang="en-IN"
+          value={val}
+          data-testid={testId}
+          onChange={(event) => setVal(event.target.value)}
+        />
+        {val && <span className="date-field-preview">{formatDate(val, lang)}</span>}
+      </div>
+    </label>
+  );
+}
+
+function factPreview(fact: Fact, t: (text: string) => string, lang: 'hi' | 'en' = 'en') {
+  if (fact.value.none) return t('The reviewed order contains no explicit direction.');
+  if (fact.kind === 'next_date') return formatDate(String(fact.value.date), lang);
+  if (fact.kind === 'attendance') return t('Personal attendance explicitly required.');
+  if (fact.kind === 'document') return `${fact.value.certified ? t('Certified copy · ') : ''}${String(fact.value.gloss || fact.value.name || '')} · ${fact.value.action}`;
   return String(fact.value.gloss || fact.value.text || '');
 }
 
@@ -29,7 +64,9 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
   const [kind, setKind] = useState<FactKind>('next_date');
   const [none, setNone] = useState(false);
   const [hint, setHint] = useState('');
+  const [dateVal, setDateVal] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
+  const lang = useContext(AdminLanguage);
   const supportsNone = kind === 'document' || kind === 'attendance';
   const requireRole = supportsNone && !none;
 
@@ -46,16 +83,16 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
       const token = sessionStorage.getItem('tareekh-admin') ?? '';
       if (token) serverDraft = await api<OrderSuggestion>(`/admin/orders/${order.id}/suggest`, { method: 'POST' }, token);
     } catch {
-      setHint(t("Order suggestions are unavailable. Enter the fact manually."));
+      setHint(t('Order suggestions are unavailable. Enter the fact manually.'));
       return;
     }
 
     if (kind === 'next_date') {
       const found = serverDraft?.date;
-      if (!found) { setHint(t("No date pattern found in this order text.")); return; }
-      setField('date', found.value);
+      if (!found) { setHint(t('No date pattern found in this order text.')); return; }
+      setDateVal(found.value);
       setField('supportingText', found.quote);
-      setHint(t("Draft filled from order text. Verify before adding."));
+      setHint(t('Draft filled from order text. Verify before adding.'));
       return;
     }
     if (kind === 'document') {
@@ -71,10 +108,10 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
           if (certBox) certBox.checked = doc.certified;
           setField('supportingText', doc.quote);
         });
-        setHint(t("Draft filled from order text. Verify before adding."));
+        setHint(t('Draft filled from order text. Verify before adding.'));
         return;
       }
-      setHint(t("Review the order for document directions."));
+      setHint(t('Review the order for document directions.'));
       return;
     }
     if (kind === 'attendance') {
@@ -85,22 +122,22 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
           setField('role', attend.role);
           setField('supportingText', attend.quote);
         });
-        setHint(t("Personal appearance draft filled. Verify before adding."));
+        setHint(t('Personal appearance draft filled. Verify before adding.'));
         return;
       }
-      setHint(t("Review the order for personal appearance directions."));
+      setHint(t('Review the order for personal appearance directions.'));
       return;
     }
     if (serverDraft?.direction) {
       if (serverDraft.direction.text) setField('text', serverDraft.direction.text);
       if (serverDraft.direction.gloss) setField('gloss', serverDraft.direction.gloss);
       setField('supportingText', serverDraft.direction.quote);
-      setHint(serverDraft.direction.text ? t("Draft summary filled. Verify against the order.") : t("Quoted first sentence. Enter Hindi and Roman gloss."));
+      setHint(serverDraft.direction.text ? t('Draft summary filled. Verify against the order.') : t('Quoted first sentence. Enter Hindi and Roman gloss.'));
       return;
     }
     const firstSentence = order.rawText.split(/(?<=[.।])\s+/)[0]?.trim();
     if (firstSentence) setField('supportingText', firstSentence);
-    setHint(t("Quoted first sentence. Enter Hindi and Roman gloss."));
+    setHint(t('Quoted first sentence. Enter Hindi and Roman gloss.'));
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -115,6 +152,7 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
       kind, role: none ? null : fields.get('role') || null, value, supportingText: fields.get('supportingText') || undefined,
     }, 'Fact added for review. Approve the order to release it.')) {
       form.reset();
+      setDateVal('');
       setNone(false);
     }
   }
@@ -122,48 +160,82 @@ function FactEditor({ order, mutate, busy }: { order: Order; mutate: AdminMutati
   return (
     <form ref={formRef} className="admin-form fact-form" onSubmit={(event) => void submit(event)} data-testid="fact-form">
       <div className="suggest-row">
-        <h4>{t("Extract a fact")}</h4>
-        <button className="button light-button" type="button" disabled={busy} onClick={suggestDraft}>{t("Suggest from order")}</button>
+        <h4>{t('Extract a fact')}</h4>
+        <button className="button light-button" type="button" disabled={busy} onClick={suggestDraft}>{t('Suggest from order')}</button>
       </div>
       {hint && <p className="field-help">{hint}</p>}
       <div className="form-grid">
-        <label>{t("Fact type")}<select value={kind} data-testid="fact-kind" onChange={(event) => { setKind(event.target.value as FactKind); setNone(false); setHint(''); }}>
-          {Object.entries(factNames).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
-        </select></label>
-        {kind !== 'next_date' && !none && <label>{t("Applies to")}<select name="role" required={requireRole} defaultValue="" data-testid="fact-role">
-          <option value="">{requireRole ? 'Choose a party' : 'Neither party named / general'}</option><option value="plaintiff">{t("Plaintiff")}</option><option value="defendant">{t("Defendant")}</option>
-        </select></label>}
-        {kind === 'next_date' && <label>{t("Hearing date")}<input required type="date" name="date" data-testid="fact-date" /></label>}
-        {kind === 'direction' && <>
-          <label className="full-width">{t("Simple Hindi")}<textarea name="text" lang="hi" required maxLength={500} rows={2} placeholder="प्रतिवादी के वकील उपस्थित नहीं थे।" /></label>
-          <label className="full-width">{t("Roman-script gloss")}<input required name="gloss" maxLength={500} placeholder="Prativaadi ke vakil upasthit nahi the." /></label>
-        </>}
-        {supportsNone && <label className="check-field full-width"><input checked={none} type="checkbox" data-testid="fact-none" onChange={(event) => setNone(event.target.checked)} /> {kind === 'document' ? t("This order gives no explicit document direction.") : t("This order gives no explicit attendance direction.")}</label>}
-        {kind === 'document' && !none && <>
-          <label>{t("Document name in Hindi")}<input required maxLength={150} name="name" lang="hi" placeholder="खतौनी की नकल" /></label>
-          <label>{t("Roman-script gloss")}<input required maxLength={150} name="gloss" placeholder="khatauni ki nakal" /></label>
-          <label>{t("Action")}<select name="action"><option value="file">{t("File in court")}</option><option value="bring">{t("Bring to hearing")}</option></select></label>
-          <label className="check-field"><input type="checkbox" name="certified" /> {t("Certified copy required")}</label>
-        </>}
-        {kind === 'attendance' && !none && <p className="field-help full-width">{t("The selected party is explicitly required to appear in person.")}</p>}
-        <label className="full-width">{t("Supporting words (optional)")}<textarea name="supportingText" rows={2} maxLength={8000} placeholder={t("Quote the order exactly, or leave blank to cite it in full.")} /></label>
+        <label>
+          {t('Fact type')}
+          <select value={kind} data-testid="fact-kind" onChange={(event) => { setKind(event.target.value as FactKind); setNone(false); setHint(''); }}>
+            {Object.entries(factNames).map(([value, text]) => <option value={value} key={value}>{text}</option>)}
+          </select>
+        </label>
+        {kind !== 'next_date' && !none && (
+          <label>
+            {t('Applies to')}
+            <select name="role" required={requireRole} defaultValue="" data-testid="fact-role">
+              <option value="">{requireRole ? 'Choose a party' : 'Neither party named / general'}</option>
+              <option value="plaintiff">{t('Plaintiff')}</option>
+              <option value="defendant">{t('Defendant')}</option>
+            </select>
+          </label>
+        )}
+        {kind === 'next_date' && (
+          <label>
+            {t('Hearing date')}
+            <div className="date-field-wrap">
+              <input required type="date" lang="en-IN" name="date" value={dateVal} onChange={(e) => setDateVal(e.target.value)} data-testid="fact-date" />
+              {dateVal && <span className="date-field-preview">{formatDate(dateVal, lang)}</span>}
+            </div>
+          </label>
+        )}
+        {kind === 'direction' && (
+          <>
+            <label className="full-width">{t('Simple Hindi')}<textarea name="text" lang="hi" required maxLength={500} rows={2} placeholder="प्रतिवादी के वकील उपस्थित नहीं थे।" /></label>
+            <label className="full-width">{t('Roman-script gloss')}<input required name="gloss" maxLength={500} placeholder="Prativaadi ke vakil upasthit nahi the." /></label>
+          </>
+        )}
+        {supportsNone && (
+          <label className="check-field full-width">
+            <input checked={none} type="checkbox" data-testid="fact-none" onChange={(event) => setNone(event.target.checked)} />
+            {' '}
+            {kind === 'document' ? t('This order gives no explicit document direction.') : t('This order gives no explicit attendance direction.')}
+          </label>
+        )}
+        {kind === 'document' && !none && (
+          <>
+            <label>{t('Document name in Hindi')}<input required maxLength={150} name="name" lang="hi" placeholder="खतौनी की नकल" /></label>
+            <label>{t('Roman-script gloss')}<input required maxLength={150} name="gloss" placeholder="khatauni ki nakal" /></label>
+            <label>{t('Action')}<select name="action"><option value="file">{t('File in court')}</option><option value="bring">{t('Bring to hearing')}</option></select></label>
+            <label className="check-field"><input type="checkbox" name="certified" /> {t('Certified copy required')}</label>
+          </>
+        )}
+        {kind === 'attendance' && !none && <p className="field-help full-width">{t('The selected party is explicitly required to appear in person.')}</p>}
+        <label className="full-width">{t('Supporting words (optional)')}<textarea name="supportingText" rows={2} maxLength={8000} placeholder={t('Quote the order exactly, or leave blank to cite it in full.')} /></label>
       </div>
-      <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-fact"><Icon name="plus" size={17} />{t("Add pending fact")}</button>
+      <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-fact"><Icon name="plus" size={17} />{t('Add pending fact')}</button>
     </form>
   );
 }
 
-export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: AdminMutation; busy: boolean }) {
+export function AdminRecords({ data, mutate, busy, initialCaseId }: { data: AdminData; mutate: AdminMutation; busy: boolean; initialCaseId?: number }) {
   const t = useAdminText();
-  const [chosenCase, setChosenCase] = useState(data.cases[0]?.id);
+  const lang = useContext(AdminLanguage);
+  const [chosenCase, setChosenCase] = useState(initialCaseId ?? data.cases[0]?.id);
   const [addingCase, setAddingCase] = useState(false);
+
+  useEffect(() => {
+    if (initialCaseId !== undefined) setChosenCase(initialCaseId);
+  }, [initialCaseId]);
+
   const current = data.cases.find((item) => item.id === chosenCase) ?? data.cases[0];
 
   async function addCase(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = Object.fromEntries(new FormData(form));
-    const result = await mutate('/cases', 'POST', fields, t("Case record saved. You can now add a court order."));
+    const result = await mutate('/cases', 'POST', fields, t('Case record saved. You can now add a court order.'));
     if (result && result.id) {
       setChosenCase(result.id);
       setAddingCase(false);
@@ -174,33 +246,43 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
     <div className="admin-stack">
       <section className="card admin-card admin-stack" aria-labelledby="case-selector-title">
         <div className="suggest-row">
-          <h2 id="case-selector-title">{t("Case records")}</h2>
-          <button type="button" className="button secondary-button" aria-expanded={addingCase} aria-controls={addingCase ? 'create-case-form' : undefined}
-            data-testid="show-add-case" onClick={() => setAddingCase(!addingCase)}>
-            <Icon name="plus" size={17} />{t("Add a case record")}
+          <h2 id="case-selector-title">{t('Case records')}</h2>
+          <button
+            type="button"
+            className="button secondary-button"
+            aria-expanded={addingCase}
+            aria-controls={addingCase ? 'create-case-form' : undefined}
+            data-testid="show-add-case"
+            onClick={() => setAddingCase(!addingCase)}
+          >
+            <Icon name="plus" size={17} />{t('Add a case record')}
           </button>
         </div>
-        {addingCase && <form className="admin-form" id="create-case-form" onSubmit={(event) => void addCase(event)}>
-          <p className="field-help">{t("Start with the case details, then add the court order for review.")}</p>
-          <div className="form-grid">
-            <label>{t("Case number")}<input required name="caseNo" maxLength={100} /></label>
-            <label>{t("CNR (optional)")}<input name="cnr" maxLength={16} pattern="[A-Za-z0-9]{16}" autoCapitalize="characters" /></label>
-            <label className="full-width">{t("Court")}<input required name="court" maxLength={160} /></label>
-            <label>{t("Plaintiff")}<input required name="plaintiff" maxLength={150} /></label>
-            <label>{t("Defendant")}<input required name="defendant" maxLength={150} /></label>
+        {addingCase && (
+          <form className="admin-form" id="create-case-form" onSubmit={(event) => void addCase(event)}>
+            <p className="field-help">{t('Start with the case details, then add the court order for review.')}</p>
+            <div className="form-grid">
+              <label>{t('Case number')}<input required name="caseNo" maxLength={100} /></label>
+              <label>{t('CNR (optional)')}<input name="cnr" maxLength={16} pattern="[A-Za-z0-9]{16}" autoCapitalize="characters" /></label>
+              <label className="full-width">{t('Court')}<input required name="court" maxLength={160} /></label>
+              <label>{t('Plaintiff')}<input required name="plaintiff" maxLength={150} /></label>
+              <label>{t('Defendant')}<input required name="defendant" maxLength={150} /></label>
+            </div>
+            <button className="button primary-button" disabled={busy} type="submit" data-testid="save-case">{t('Save case record')}</button>
+          </form>
+        )}
+        {current ? (
+          <div className="case-select-card">
+            <div>
+              <p>{current.court} · {current.parties}{current.cnr ? ' · CNR ' + current.cnr : ''}</p>
+              {current.createdAt && <p>{t('Added (IST)')} · <time dateTime={current.createdAt}>{formatDate(current.createdAt, lang, true)}</time></p>}
+            </div>
+            <label htmlFor="admin-case-select">{t('Case number')}</label>
+            <select id="admin-case-select" data-testid="admin-case-select" value={current.id} onChange={(event) => setChosenCase(Number(event.target.value))}>
+              {data.cases.map(({ id, caseNo }) => <option value={id} key={id}>{caseNo}</option>)}
+            </select>
           </div>
-          <button className="button primary-button" disabled={busy} type="submit" data-testid="save-case">{t("Save case record")}</button>
-        </form>}
-        {current ? <div className="case-select-card">
-          <div>
-            <p>{current.court} · {current.parties}{current.cnr ? ' · CNR ' + current.cnr : ''}</p>
-            {current.createdAt && <p>{t("Added (IST)")} · <time dateTime={current.createdAt}>{formatDate(current.createdAt, 'en', true)}</time></p>}
-          </div>
-          <label htmlFor="admin-case-select">{t("Case number")}</label>
-          <select id="admin-case-select" data-testid="admin-case-select" value={current.id} onChange={(event) => setChosenCase(Number(event.target.value))}>
-            {data.cases.map(({ id, caseNo }) => <option value={id} key={id}>{caseNo}</option>)}
-          </select>
-        </div> : <p className="admin-empty">{t("No case records yet. Add a case to get started.")}</p>}
+        ) : <p className="admin-empty">{t('No case records yet. Add a case to get started.')}</p>}
       </section>
       {current && <CaseDetails key={current.id} current={current} data={data} mutate={mutate} busy={busy} />}
     </div>
@@ -209,19 +291,35 @@ export function AdminRecords({ data, mutate, busy }: { data: AdminData; mutate: 
 
 function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data: AdminData; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
+  const lang = useContext(AdminLanguage);
   const [chosenOrder, setChosenOrder] = useState<number>();
+  const [orderText, setOrderText] = useState('');
+  const [dragging, setDragging] = useState(false);
   const orders = data.orders.filter((order) => order.caseId === current.id).sort((a, b) => b.id - a.id);
   const order = orders.find(({ id }) => id === chosenOrder) ?? orders[0];
   const facts = data.facts.filter((fact) => fact.caseId === current.id);
   const hearingDates = facts.filter((fact) => fact.kind === 'next_date' && fact.status === 'approved' && !fact.supersededAt);
   const pendingFacts = facts.filter((fact) => fact.sourceOrderId === order?.id && fact.status === 'pending');
 
+  async function loadOrderFile(file: File | undefined) {
+    if (!file) return;
+    const text = await file.text();
+    if (text.trim()) setOrderText(text.trim().slice(0, 8000));
+  }
+
+  function handleDrop(event: DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    void loadOrderFile(event.dataTransfer.files?.[0]);
+  }
+
   async function addOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    if (await mutate('/orders', 'POST', { caseId: current.id, orderDate: fields.get('orderDate'), rawText: fields.get('rawText') }, 'Order saved for review. Add facts before approving.')) {
+    if (await mutate('/orders', 'POST', { caseId: current.id, orderDate: fields.get('orderDate'), rawText: orderText }, 'Order saved for review. Add facts before approving.')) {
       form.reset();
+      setOrderText('');
       setChosenOrder(undefined);
     }
   }
@@ -247,54 +345,110 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
     <div className="admin-stack">
       <div className="admin-two-columns records-grid">
         <section className="card admin-card" aria-labelledby="correction-heading">
-          <div className="admin-card-heading"><span className="heading-icon"><Icon name="calendar" /></span><div><h2 id="correction-heading">{t("Correct a hearing date")}</h2><p>{t("Save a verified correction and update pending reminders.")}</p></div></div>
-          {!!hearingDates.length && <p className="current-date-label">{t(hearingDates.length === 1 ? "Approved hearing date" : "Approved hearing dates")} <strong>{hearingDates.map((fact) => factPreview(fact, t)).join(' · ')}</strong></p>}
+          <div className="admin-card-heading">
+            <div><h2 id="correction-heading">{t('Correct a hearing date')}</h2><p>{t('Save a verified correction and update pending reminders.')}</p></div>
+          </div>
+          {!!hearingDates.length && (
+            <p className="current-date-label">
+              {t(hearingDates.length === 1 ? 'Approved hearing date' : 'Approved hearing dates')}
+              <strong>{hearingDates.map((fact) => factPreview(fact, t, lang)).join(' · ')}</strong>
+            </p>
+          )}
           <form className="admin-form" key={current.id} onSubmit={correctDate}>
             <div className="form-grid">
-              <label>{t("New hearing date")}<input required name="hearingDate" type="date" data-testid="correction-date" /></label>
-              <label>{t("Review expires")}<input required name="expiresAt" type="date" defaultValue={futureDate(data.clock)} data-testid="correction-expiry" /></label>
-              <label className="full-width">{t("Reviewer")}<input required name="reviewer" maxLength={100} placeholder={t("Volunteer name")} data-testid="correction-reviewer" /></label>
-              <label className="full-width">{t("Correction and source")}<textarea required name="reason" rows={3} maxLength={1000} placeholder={t("What was checked to confirm this date?")} data-testid="correction-reason" /></label>
+              <DateInputField required label={t('New hearing date')} name="hearingDate" testId="correction-date" />
+              <DateInputField required label={t('Review expires')} name="expiresAt" defaultValue={futureDate(data.clock)} testId="correction-expiry" />
+              <label className="full-width">{t('Reviewer')}<input required name="reviewer" maxLength={100} placeholder={t('Volunteer name')} data-testid="correction-reviewer" /></label>
+              <label className="full-width">{t('Correction and source')}<textarea required name="reason" rows={3} maxLength={1000} placeholder={t('What was checked to confirm this date?')} data-testid="correction-reason" /></label>
             </div>
-            <button className="button primary-button" disabled={busy} type="submit" data-testid="correct-date">{t("Save verified correction")}</button>
+            <button className="button primary-button" disabled={busy} type="submit" data-testid="correct-date">{t('Save verified correction')}</button>
           </form>
         </section>
 
         <section className="card admin-card" aria-labelledby="new-order-heading">
-          <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="document" /></span><div><h2 id="new-order-heading">{t("Add a court order")}</h2><p>{t("Paste the source text before writing facts.")}</p></div></div>
+          <div className="admin-card-heading">
+            <div><h2 id="new-order-heading">{t('Add a court order')}</h2><p>{t('Paste the source text before writing facts.')}</p></div>
+          </div>
           <form key={current.id} className="admin-form" onSubmit={(event) => void addOrder(event)}>
-            <label>{t("Order date")}<input required name="orderDate" type="date" data-testid="order-date" /></label>
-            <label>{t("Order text")}<textarea required name="rawText" rows={5} maxLength={8000} placeholder={t("Paste the court order verbatim.")} data-testid="order-text" /></label>
-            <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-order"><Icon name="plus" size={17} />{t("Save order for review")}</button>
+            <DateInputField required label={t('Order date')} name="orderDate" testId="order-date" />
+            <label
+              className={`file-dropzone${dragging ? ' is-dragging' : ''}`}
+              onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={handleDrop}
+            >
+              <Icon name="document" size={18} />
+              <span>{t('Drop or choose a court order file (.txt)')}</span>
+              <input
+                type="file"
+                accept=".txt,.text,.md,text/plain"
+                data-testid="order-file-input"
+                onChange={(e) => void loadOrderFile(e.target.files?.[0])}
+              />
+            </label>
+            <label>
+              {t('Order text')}
+              <textarea
+                required
+                name="rawText"
+                rows={5}
+                maxLength={8000}
+                value={orderText}
+                onChange={(e) => setOrderText(e.target.value)}
+                placeholder={t('Paste the court order verbatim.')}
+                data-testid="order-text"
+              />
+            </label>
+            <button className="button secondary-button" type="submit" disabled={busy} data-testid="add-order"><Icon name="plus" size={17} />{t('Save order for review')}</button>
           </form>
         </section>
       </div>
 
       <section className="card admin-card" aria-labelledby="review-heading">
-        <div className="admin-card-heading"><span className="heading-icon"><Icon name="shield" /></span><div><h2 id="review-heading">{t("Review order and facts")}</h2><p>{t("Confirm what the order says and preserve the party it names.")}</p></div></div>
-        {!order ? <p className="admin-empty">{t("No order is available for this case. Add the source above to start a review.")}</p> : <div className="admin-stack">
-          <label className="order-selector">{t("Order")}<select value={order.id} onChange={(event) => setChosenOrder(Number(event.target.value))} data-testid="review-order">
-            {orders.map((item) => <option key={item.id} value={item.id}>{formatDate(item.orderDate)} · {t(item.verified ? "Reviewed" : "Draft")} · {t("Order")} {item.id}</option>)}
-          </select></label>
-          <blockquote className="order-quotation">{order.rawText}</blockquote>
-          <div className="review-status"><StatusBadge status={order.verified ? 'reviewed' : 'pending'} />{order.verified && <span>{order.reviewer} · {formatDate(order.verifiedAt ?? '', 'en', true)} IST</span>}</div>
-          {!order.verified && <div className="admin-two-columns review-grid">
-            <FactEditor key={`facts-${order.id}`} order={order} busy={busy} mutate={mutate} />
-            <form className="admin-form fact-form" key={`approval-${order.id}`} onSubmit={approveOrder}>
-              <h4>{t("Approve order and facts")}</h4>
-              <p className="field-help">{t("Facts awaiting review")}{': '}{pendingFacts.length}</p>
-              <label>{t("Reviewer")}<input name="reviewer" required placeholder={t("Volunteer name")} maxLength={100} data-testid="approve-reviewer" /></label>
-              <label>{t("Review expires")}<input name="expiresAt" required type="date" defaultValue={futureDate(data.clock)} data-testid="approve-expiry" /></label>
-              <button className="button primary-button" disabled={busy || !pendingFacts.length} data-testid="approve-order" type="submit">{t("Approve reviewed facts")}</button>
-            </form>
-          </div>}
-        </div>}
-        {!!facts.length && <div className="table-scroll">
-          <table className="admin-table" aria-label={t("Case facts")}>
-            <thead><tr><th>{t("Fact")}</th><th>{t("Value")}</th><th>{t("Party")}</th><th>{t("Status")}</th></tr></thead>
-            <tbody>{facts.map((fact) => <tr key={fact.id}><th scope="row">{t(factNames[fact.kind])}</th><td>{factPreview(fact, t)}</td><td>{fact.role ? t(roleNames[fact.role]) : '—'}</td><td><StatusBadge status={fact.supersededAt ? 'superseded' : fact.status} /></td></tr>)}</tbody>
-          </table>
-        </div>}
+        <div className="admin-card-heading">
+          <div><h2 id="review-heading">{t('Review order and facts')}</h2><p>{t('Confirm what the order says and preserve the party it names.')}</p></div>
+        </div>
+        {!order ? <p className="admin-empty">{t('No order is available for this case. Add the source above to start a review.')}</p> : (
+          <div className="admin-stack">
+            <label className="order-selector">
+              {t('Order')}
+              <select value={order.id} onChange={(event) => setChosenOrder(Number(event.target.value))} data-testid="review-order">
+                {orders.map((item) => <option key={item.id} value={item.id}>{formatDate(item.orderDate, lang)} · {t(item.verified ? 'Reviewed' : 'Draft')} · {t('Order')} {item.id}</option>)}
+              </select>
+            </label>
+            <blockquote className="order-quotation">{order.rawText}</blockquote>
+            <div className="review-status"><StatusBadge status={order.verified ? 'reviewed' : 'pending'} />{order.verified && <span>{order.reviewer} · {formatDate(order.verifiedAt ?? '', lang, true)} IST</span>}</div>
+            {!order.verified && (
+              <div className="admin-two-columns review-grid">
+                <FactEditor key={`facts-${order.id}`} order={order} busy={busy} mutate={mutate} />
+                <form className="admin-form fact-form" key={`approval-${order.id}`} onSubmit={approveOrder}>
+                  <h4>{t('Approve order and facts')}</h4>
+                  <p className="field-help">{t('Facts awaiting review')}{': '}{pendingFacts.length}</p>
+                  <label>{t('Reviewer')}<input name="reviewer" required placeholder={t('Volunteer name')} maxLength={100} data-testid="approve-reviewer" /></label>
+                  <DateInputField required label={t('Review expires')} name="expiresAt" defaultValue={futureDate(data.clock)} testId="approve-expiry" />
+                  <button className="button primary-button" disabled={busy || !pendingFacts.length} data-testid="approve-order" type="submit">{t('Approve reviewed facts')}</button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
+        {!!facts.length && (
+          <div className="table-scroll">
+            <table className="admin-table" aria-label={t('Case facts')}>
+              <thead><tr><th>{t('Fact')}</th><th>{t('Value')}</th><th>{t('Party')}</th><th>{t('Status')}</th></tr></thead>
+              <tbody>
+                {facts.map((fact) => (
+                  <tr key={fact.id}>
+                    <th scope="row">{t(factNames[fact.kind])}</th>
+                    <td>{factPreview(fact, t, lang)}</td>
+                    <td>{fact.role ? t(roleNames[fact.role]) : '—'}</td>
+                    <td><StatusBadge status={fact.supersededAt ? 'superseded' : fact.status} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

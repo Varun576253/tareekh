@@ -32,6 +32,7 @@ interface Session {
   usedFallback?: boolean;
   stage: Stage;
   language?: Language;
+  dialect?: 'hi' | 'awadhi';
   chooseLanguage?: boolean;
   digits: string;
   wrongPins: number;
@@ -59,6 +60,7 @@ interface Turn extends Prompt {
   pace?: number;
   caseLabel?: string;
   court?: string;
+  hearingDate?: string;
   dialNumber?: string;
   source?: ReturnType<typeof buildAnswer>['source'];
   cases?: { number: number; label: string }[];
@@ -66,14 +68,34 @@ interface Turn extends Prompt {
 }
 
 const languagePrompt = {
-  text: 'हिंदी में जवाब सुनने के लिए एक दबाइए। For English replies, press two.',
+  text: 'हिंदी में जवाब सुनने के लिए एक दबाइए। अंग्रेज़ी के लिए दो दबाइए।',
   gloss: 'Hindi replies: press 1. English replies: press 2.',
 };
+
+function allowedReplyLanguages(): Set<Language> {
+  const raw = (process.env.REPLY_LANGUAGES || 'hi,en').toLowerCase().split(',').map((s) => s.trim());
+  const set = new Set<Language>();
+  if (raw.includes('hi')) set.add('hi');
+  if (raw.includes('en')) set.add('en');
+  if (!set.size) set.add('hi');
+  return set;
+}
 
 function parseLanguage(value: string): Language | undefined {
   const choice = value.trim().normalize('NFC').replace(/[.!?।]+$/u, '').replace(/\u093c/g, '');
   if (/^(?:1|१|one|ek|एक|hindi|हिंदी|हिन्दी)$/iu.test(choice)) return 'hi';
   if (/^(?:2|२|two|do|दो|english|इंग्लिश|अंग्रेजी)$/iu.test(choice)) return 'en';
+}
+
+function parseLanguageSwitch(value: string): Language | undefined {
+  const choice = value.trim().normalize('NFC').replace(/[.!?।]+$/u, '').replace(/\u093c/g, '');
+  if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:english|इंग्लिश|अंग्रेजी)(?:\s+(?:please|mein|में|में बोलो|में बोलिए|बोलिए|बोलो))?$/iu.test(choice)) return 'en';
+  if (/^(?:(?:speak|reply|talk|switch)?\s*(?:in|to)?\s*)?(?:hindi|हिंदी|हिन्दी)(?:\s+(?:please|mein|में|में बोलो|में बोलिए|बोलिए|बोलो))?$/iu.test(choice)) return 'hi';
+}
+
+function isAwadhiPhrase(value: string): boolean {
+  const normalized = value.normalize('NFC').toLowerCase().replace(/\u093c/gu, '');
+  return /(?:हमका|हमरे|हमार|कागद|जाय\s*का|लाए\s*का|लइके|लागी|लागल|भयल|भईल|कहिस|कहिन|पिछलका|बतावा|कवन|कउन|नाहीं|के\s*परी|का\s*बा|होखे|hamka|humka|hamar|kagad|kaagad|jaay\s*ka|laye\s*ka|laave|bhayil|bhayal|kahis|batawa|kavan|pichhlaka)/iu.test(normalized);
 }
 
 const prompts = {
@@ -354,7 +376,7 @@ export function createCallService(db: Db) {
     if (reminder && !locked && !selected) throw new CallError(404, 'There is no pending reminder.');
     const session: Session = {
       id: randomUUID(), line, lockKey, phoneHash, phone: typeof options === 'object' && options.phone, stage: locked ? 'locked' : 'pin', digits: '', wrongPins: 0,
-      unheard: 0, silences: 0, touched: now, reminder: selected, chooseLanguage: typeof options === 'object' && options.chooseLanguage,
+      language: 'hi', dialect: 'hi', unheard: 0, silences: 0, touched: now, reminder: selected, chooseLanguage: typeof options === 'object' && options.chooseLanguage,
     };
     sessions.set(session.id, session);
     const startPrompt = session.stage === 'locked'
@@ -394,13 +416,14 @@ export function createCallService(db: Db) {
     generatedTurns.delete(session);
     session.lastIntent = intent;
     if (!continuation && !repeat) session.page = 0;
+    const dialect = session.language === 'hi' ? (session.dialect ?? 'hi') : 'hi';
     let result = session.phone && intent === 'next_date'
-      ? buildShortAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent, phone: session.phone })
+      ? buildShortAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent, phone: session.phone, dialect })
       : intent === 'summary'
-      ? buildSummaryAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, phone: session.phone })
+      ? buildSummaryAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, phone: session.phone, dialect })
       : intent === 'court_info'
-        ? buildCourtInfoAnswer(db, link.caseId, link.scope, session.phone)
-        : buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent, phone: session.phone });
+        ? buildCourtInfoAnswer(db, link.caseId, link.scope, session.phone, dialect)
+        : buildAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent, phone: session.phone, dialect });
     if (intent === 'next_date' && result.answered && session.askedJudgmentDate) {
       result = {
         ...result,
@@ -425,8 +448,12 @@ export function createCallService(db: Db) {
         gloss: gloss[page] ?? result.gloss,
       };
     } else session.more = false;
+    const verifiedDate = (intent === 'next_date' || intent === 'summary') && result.answered
+      ? getVerifiedNextDate(db, link.caseId)
+      : undefined;
     return logged(session, repeat ? 'repeat' : intent, reply(session, spoken, {
       answered: result.answered, source: result.source,
+      ...(verifiedDate?.ok ? { hearingDate: verifiedDate.date } : {}),
     }), continuation);
   }
 
@@ -472,8 +499,13 @@ export function createCallService(db: Db) {
       }).immediate();
       session.callbackRequested = true;
     }
-    if (customReason) return reply(session, prompts.callback, { answered: true, event: 'callback' });
-    return logged(session, 'callback', reply(session, prompts.callback, { answered: true, event: 'callback' }));
+    const callbackPrompt = session.dialect === 'awadhi' ? {
+      english: prompts.callback.english,
+      text: 'रउआ के मदद के अरजी लिख लीहल गइल बा। स्वयंसेवक देखहें।',
+      gloss: 'Raua ke madad ke arji likh leehal gail ba. Swayamsevak dekhahen.',
+    } : prompts.callback;
+    if (customReason) return reply(session, callbackPrompt, { answered: true, event: 'callback' });
+    return logged(session, 'callback', reply(session, callbackPrompt, { answered: true, event: 'callback' }));
   }
 
   function choose(session: Session, link: Link) {
@@ -528,10 +560,7 @@ export function createCallService(db: Db) {
       session.stage = 'questions';
       return reply(session, prompts.restricted);
     }
-    if (session.chooseLanguage) {
-      session.stage = 'language';
-      return reply(session, languagePrompt);
-    }
+    session.language = session.language ?? 'hi';
     return selectCase(session);
   }
 
@@ -599,6 +628,9 @@ export function createCallService(db: Db) {
       || (confidence !== undefined && confidence < 0.55)) return;
     const intent = detectIntent(question);
     if (!['unknown', 'next_date', 'last_order', 'documents', 'attendance', 'summary', 'court_info'].includes(intent)) return;
+    const needsSynthesis = intent === 'unknown'
+      || /\band\b|\balso\b|और|तथा|purpose|why|reason|किसलिए|क्यों/iu.test(question);
+    if (!needsSynthesis) return;
     const session = loadSession(line, id);
     if (!session?.language || session.stage !== 'questions' || !speakAllowed(session)) return;
     const link = links(session.callerId!).find((item) => item.caseId === session.link?.caseId);
@@ -648,7 +680,12 @@ export function createCallService(db: Db) {
       : ' I could not verify the rest from the record.');
     const prompt = { text, gloss: text, english: text };
     generatedTurns.set(session, { history: [...history, { question, answer: result.text }].slice(-3), evidence: snapshot, prompt, source: result.source });
-    return logged(session, 'record_question', reply(session, prompt, { answered: true, source: result.source }));
+    const verifiedDate = getVerifiedNextDate(db, live.caseId);
+    const citedDate = verifiedDate.ok && result.source?.supportingText === verifiedDate.source.supportingText
+      ? verifiedDate.date : undefined;
+    return logged(session, 'record_question', reply(session, prompt, {
+      answered: true, source: result.source, ...(citedDate ? { hearingDate: citedDate } : {}),
+    }));
   }
 
   function openAnswer(session: Session, question: string, topics: Topic[] = [], mode: 'open' | 'repeat' | 'slower' = 'open') {
@@ -692,7 +729,12 @@ export function createCallService(db: Db) {
       return logged(session, 'glossary', reply(session, { text: entry.hindi, gloss: entry.gloss, english: entry.english }, { answered: true }));
     }
     if (intent === 'menu' || intent === 'affirm') {
-      return logged(session, intent, reply(session, session.phone ? prompts.phoneMenu : prompts.menu, { answered: true }));
+      const menuPrompt = session.dialect === 'awadhi' && !session.phone ? {
+        english: prompts.menu.english,
+        text: 'रउआ अगली तारीख, पिछला आदेश, कागद या हाज़िरी के बारे में पूछ सकत बानी।',
+        gloss: 'Raua agli tareekh, pichhla aadesh, kagad ya haaziri ke baare mein poochh sakat baani.',
+      } : (session.phone ? prompts.phoneMenu : prompts.menu);
+      return logged(session, intent, reply(session, menuPrompt, { answered: true }));
     }
     if (intent === 'repeat' || intent === 'slower') {
       const generated = generatedTurns.get(session);
@@ -723,7 +765,10 @@ export function createCallService(db: Db) {
         if (link.scope === 'next_date' && target !== 'next_date') {
           return logged(session, 'slower', reply(session, prompts.limited, { answered: false, pace: 0.75 }));
         }
-        const short = buildShortAnswer(db, { caseId: link.caseId, role: link.role, scope: link.scope, intent: target, phone: session.phone });
+        const short = buildShortAnswer(db, {
+          caseId: link.caseId, role: link.role, scope: link.scope, intent: target, phone: session.phone,
+          dialect: session.language === 'hi' ? (session.dialect ?? 'hi') : 'hi',
+        });
         return logged(session, 'slower', reply(session, short, {
           answered: short.answered, source: short.source, pace: 0.75,
         }));
@@ -813,6 +858,34 @@ export function createCallService(db: Db) {
       session.digits = '';
       return logged(session, 'end', reply(session, prompts.ended, { answered: true }));
     }
+    const switchedLanguage = kind !== 'key' ? [value, ...altList].map(parseLanguageSwitch).find(Boolean) : undefined;
+    if (switchedLanguage && allowedReplyLanguages().has(switchedLanguage) && (kind !== 'speech' || confidence === undefined || confidence >= 0.55)) {
+      session.language = switchedLanguage;
+      session.dialect = 'hi';
+      session.unheard = 0;
+      session.silences = 0;
+      if (session.stage === 'language') return selectCase(session);
+      if (session.stage === 'pick') return selectCase(session);
+      if (session.stage === 'pin') {
+        return reply(session, {
+          english: 'I will reply in English. Please say or enter your four-digit PIN.',
+          text: 'ठीक है, अब हिंदी में जवाब मिलेगा। अपना चार अंक का पिन बोलिए या दबाइए।',
+          gloss: 'Theek hai, ab Hindi mein jawaab milega. Apna chaar ank ka PIN boliye ya dabaiye.',
+        });
+      }
+      if (session.stage === 'questions') {
+        if (session.lastIntent) return answer(session, session.lastIntent);
+        const menuPrompt = session.phone ? prompts.phoneMenu : prompts.menu;
+        return reply(session, {
+          english: `I will reply in English now. ${menuPrompt.english}`,
+          text: `ठीक है, अब हिंदी में जवाब मिलेगा। ${menuPrompt.text}`,
+          gloss: `Theek hai, ab Hindi mein jawaab milega. ${menuPrompt.gloss}`,
+        });
+      }
+    }
+    if ((kind === 'speech' || kind === 'text') && isAwadhiPhrase(resolvedValue)) {
+      session.dialect = 'awadhi';
+    }
     if (session.stage === 'language') {
       if (intent === 'callback') return callback(session);
       if (kind === 'silence') {
@@ -822,10 +895,22 @@ export function createCallService(db: Db) {
       }
       session.silences = 0;
       const selected = [value, ...altList].map(parseLanguage).find(Boolean);
-      if (!selected || (kind === 'speech' && confidence !== undefined && confidence < 0.55)) return reply(session, languagePrompt);
-      session.language = selected;
+      if (selected && allowedReplyLanguages().has(selected) && (kind !== 'speech' || confidence === undefined || confidence >= 0.55)) {
+        session.language = selected;
+        session.unheard = 0;
+        return selectCase(session);
+      }
+      session.language = 'hi';
       session.unheard = 0;
-      return selectCase(session);
+      const nextTurn = selectCase(session);
+      if (nextTurn.stage === 'pick') {
+        const choice = parseCaseChoice(resolvedValue);
+        const authorized = links(session.callerId!).filter((item) => !session.reminder || session.reminder.caseId === item.caseId);
+        const picked = choice === null ? undefined : authorized[choice - 1];
+        if (!picked) return nextTurn;
+        return choose(session, picked);
+      }
+      if (nextTurn.stage !== 'questions') return nextTurn;
     }
     if (kind === 'silence') {
       session.silences += 1;

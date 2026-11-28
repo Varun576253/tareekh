@@ -35,7 +35,7 @@ export function App() {
             <span>tareekh<span className="wordmark-period">.</span></span>
           </a>
           <div className="header-right">
-            <span className="synthetic-tag"><Icon name="shield" size={15}/>{t.synthetic}</span>
+            <span className="synthetic-tag">{t.synthetic}</span>
             <nav aria-label={activeLanguage === 'hi' ? 'मुख्य नेविगेशन' : 'Main navigation'}>
               {isAdmin ? <a className="header-link" href="/" data-testid="back-to-simulator"><Icon name="phone" size={17}/>{adminText(adminLanguage, "Call simulator")}</a> :
                 <a className="header-link" href="/admin" data-testid="open-admin"><Icon name="desk" size={17}/>{t.admin}</a>}

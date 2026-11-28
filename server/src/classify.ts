@@ -6,31 +6,35 @@ const ALLOWED: Intent[] = [
   'callback', 'end', 'advice', 'menu',
 ];
 
-export type ClassifierResult = { intent: Intent; confidence: number; provider: 'gemini' | 'sarvam' };
+export type ClassifierResult = { intent: Intent; confidence: number; provider: 'groq' | 'sarvam' };
 
 export async function classifyUnknownIntent(utterance: string): Promise<ClassifierResult | null> {
   const clean = utterance.trim();
   if (!clean || clean.length > 300) return null;
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (geminiKey) {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
     try {
       const prompt = `Classify this Indian court-call utterance into exactly one intent from ${JSON.stringify(ALLOWED)} or "unknown". Return ONLY JSON {"intent": string, "confidence": number between 0 and 1}. Never output legal facts. Utterance: ${JSON.stringify(clean)}`;
-      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+        headers: { Authorization: `Bearer ${groqKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0 },
+          model: 'qwen/qwen3.8-27b',
+          reasoning_effort: 'none',
+          temperature: 0,
+          max_completion_tokens: 90,
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: prompt }],
         }),
         signal: AbortSignal.timeout(3000),
       });
       if (res.ok) {
-        const data = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        const data = await res.json() as { choices?: { message?: { content?: string } }[] };
+        const raw = data.choices?.[0]?.message?.content ?? '';
         const parsed = JSON.parse(raw) as { intent?: string; confidence?: number };
         if (parsed.intent && ALLOWED.includes(parsed.intent as Intent) && typeof parsed.confidence === 'number' && parsed.confidence >= 0.75 && parsed.confidence <= 1) {
-          return { intent: parsed.intent as Intent, confidence: parsed.confidence, provider: 'gemini' };
+          return { intent: parsed.intent as Intent, confidence: parsed.confidence, provider: 'groq' };
         }
       }
     } catch { /* fall through safely */ }

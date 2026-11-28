@@ -18,9 +18,7 @@ it('verifies the PIN before exposing a language choice, then answers spoken Engl
     const { sessionId } = calls.start(line, { chooseLanguage: true });
     const input = (value: string, kind: 'key' | 'speech' = 'key') => calls.input(line, sessionId, kind, value);
     expect(input('4321').stage).toBe('pin');
-    expect(input('1234')).toMatchObject({ stage: 'language', language: 'hi' });
-    expect(input('3').stage).toBe('language');
-    expect(input('1')).toMatchObject({ stage: 'pick', language: 'hi' });
+    expect(input('1234')).toMatchObject({ stage: 'pick', language: 'hi' });
     expect(input('1').stage).toBe('questions');
     const query = 'Was the other side’s lawyer there?';
     const result = input(query, 'speech');

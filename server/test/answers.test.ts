@@ -36,6 +36,9 @@ describe('reviewer-verified answers', () => {
     expect(ask(1, 'last_order').gloss).toContain('Prativaadi ke vakil haazir nahi the.');
     expect(ask(1, 'last_order').gloss).toContain('Aapko khatauni ki pramanit prati daakhil karni hai.');
     expect(ask(1, 'documents').text).toContain('आपको खतौनी की प्रमाणित प्रति दाखिल करनी है');
+    const awadhi = buildAnswer(db, { caseId: 1, intent: 'documents', role: 'plaintiff', dialect: 'awadhi' });
+    expect(awadhi.text).toContain('रउआ के खतौनी की प्रमाणित प्रति दाखिल करे के बा');
+    expect(buildAnswer(db, { caseId: 1, intent: 'next_date', role: 'plaintiff', dialect: 'awadhi' }).text).toContain('शुक्रवार बा।');
   });
 
   it('does not turn a plaintiff direction into instructions for the defendant', () => {

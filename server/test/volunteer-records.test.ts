@@ -42,7 +42,9 @@ it('creates a case through the authenticated desk and timestamps live callback r
 
     function requestHelp(line: string) {
       const { sessionId } = calls.start(line, { chooseLanguage: true });
-      for (const key of ['1234', '2', '1']) calls.input(line, sessionId, 'key', key);
+      calls.input(line, sessionId, 'key', '1234');
+      calls.input(line, sessionId, 'text', 'English');
+      calls.input(line, sessionId, 'key', '1');
       expect(calls.input(line, sessionId, 'text', 'I would like a callback').event).toBe('callback');
       return sessionId;
     }

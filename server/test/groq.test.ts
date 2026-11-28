@@ -44,8 +44,8 @@ it('routes free-form case questions through Groq only after PIN and case selecti
   try {
     const { sessionId } = await post('/start', {});
     const input = (kind: string, value: string) => post('/input', { sessionId, kind, value });
-    expect(await input('text', '1234')).toMatchObject({ stage: 'language' });
-    await input('key', '2');
+    expect(await input('text', '1234')).toMatchObject({ stage: 'pick', language: 'hi' });
+    expect(await input('text', 'English')).toMatchObject({ stage: 'pick', language: 'en' });
     await input('key', '1');
     expect(requests).toHaveLength(0);
     const question = "Who was missing from the courtroom?";
@@ -92,7 +92,9 @@ it('searches older reviewed orders and retries an empty response with the second
     db.prepare("INSERT INTO orders (case_id, order_date, raw_text) VALUES (3, '2026-11-18', 'Draft-only sensitive phrase.')").run();
     const calls = createCallService(db);
     const { sessionId } = calls.start('brief', { chooseLanguage: true });
-    for (const key of ['1234', '2', '2']) calls.input('brief', sessionId, 'key', key);
+    calls.input('brief', sessionId, 'key', '1234');
+    calls.input('brief', sessionId, 'text', 'English');
+    calls.input('brief', sessionId, 'key', '2');
 
     const models: string[] = [];
     let answerAvailable = true;

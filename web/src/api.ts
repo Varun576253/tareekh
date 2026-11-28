@@ -38,6 +38,7 @@ export interface CallReply {
   pace?: number;
   caseLabel?: string;
   court?: string;
+  hearingDate?: string;
   dialNumber?: string;
   source?: Source;
   cases?: { number: number; label: string }[];
@@ -57,7 +58,7 @@ export function formatDate(value: string, language: 'en' | 'hi' = 'en', withTime
   const date = new Date(value);
   if (!value || Number.isNaN(date.valueOf())) return '—';
   return new Intl.DateTimeFormat(language === 'hi' ? 'hi-IN' : 'en-IN', {
-    timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric',
+    timeZone: 'Asia/Kolkata', day: 'numeric', month: language === 'hi' && !withTime ? 'long' : 'short', year: 'numeric',
     ...(withTime ? { hour: 'numeric', minute: '2-digit', ...(withTime === 'seconds' && { second: '2-digit' }) } : {}),
   }).format(date);
 }

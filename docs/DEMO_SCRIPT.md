@@ -4,17 +4,15 @@ Start with a fresh synthetic database, Chrome or Edge, microphone permission and
 
 | Time | Show | Say or do |
 | --- | --- | --- |
-| 0:00–0:12 | Simulator landing and synthetic-data label | “Ramkali lives in rural Sitapur. Before each hearing she needs to know when to travel and what the court asked her to bring. Tareekh answers those questions in a Hindi phone call.” |
-| 0:12–0:33 | Start call. Show mic and private PIN entry. Select case one. | After the greeting, say **“एक दो तीन चार”**. At the case prompt say **“पहला”**. |
-| 0:33–0:54 | Ask about the date. Hold on the verified-source panel. | **“अगली तारीख़ कब है?”** Let the service say **4 December 2026, Friday**, the source order date and when it was checked. Point at the supporting order. |
-| 0:54–1:22 | Last order, certified copy, attendance and repeat. | In separate turns, **“पिछली बार क्या हुआ?”**, **“क्या लाना है?”**, **“मुझे खुद जाना है?”** and **“दोबारा”**. Leave the certified-copy line fully audible. Cut the waiting gaps. Then say **“बंद करो”**. |
-| 1:22–1:53 | Volunteer desk, OS 370/2021, correct date, reminders. | “A volunteer reviewed a corrected listing.” Enter **4 Dec 2026**, reviewer **Nisha Singh**, expiry **16 Dec 2026**, reason **Reviewed correction notice for the listing**. Show the 6 December reminder cancelled and the 4 December reminder scheduled. |
-| 1:53–2:15 | Advance clock, return to simulator and answer incoming call. | Advance to **3 Dec, 6 pm IST**. Answer and let the greeting ask for a PIN. Say **“पाँच छह सात आठ”**. Let the corrected date play. Hang up. |
-| 2:15–2:42 | New call. Show stale record and callback. | Use **“छह सात आठ नौ”**, then **“अगली तारीख़ कब है?”**. Pause on **“रिकॉर्ड पुराना है”**. Say **“किसी से बात करनी है”**. Show confirmation or the resulting request in the volunteer desk. |
-| 2:42–2:55 | Show the desk and synthetic status. | “The prototype uses reviewed records and a browser call simulator. Our first pilot would test whether 50 consenting litigants can explain the next step themselves.” |
+| 0:00–0:12 | Simulator landing and synthetic-data label | “Ramkali lives in rural Sitapur. Before each hearing she needs to know when to travel and what the court asked her to bring. Tareekh answers those questions in Hindi or Awadhi.” |
+| 0:12–0:33 | Start call, PIN entry, and case selection | After the greeting, say **“एक दो तीन चार”**. The call goes straight to her two cases in Hindi (no language menu trap). Say **“पहला”**. |
+| 0:33–0:54 | Ask about the date and show the court-diary card | Say **“अगली तारीख़ कब है?”** or Awadhi **“हमका कब जाय का है?”**. Show the big **4 दिसंबर 2026, शुक्रवार** diary card, red **जाँचा गया · 26.11.2026** stamp, and underlined order line. Click **हाँ, तारीख़ नोट कर ली**. |
+| 0:54–1:22 | Last order, certified copy, attendance, and repeat | In separate turns, **“पिछली बार क्या हुआ?”**, **“क्या लाना है?”**, **“मुझे खुद जाना है?”**, and **“दोबारा”** (or say **“English”** to switch language mid-call). Then say **“बंद करो”**. |
+| 1:22–1:53 | Volunteer desk, Today’s queue, OS 370/2021 date fix | Show **Today’s queue**, then open **Case records** → **OS 370/2021**. Enter **4 Dec 2026**, reviewer **Nisha Singh**, expiry **16 Dec 2026**, reason **Reviewed correction notice for the listing**. Show the 6 Dec reminder cancelled and 4 Dec rescheduled. |
+| 1:53–2:15 | Advance clock and answer reminder (or live phone call) | Advance to **3 Dec, 6:00 pm IST**. Answer the incoming reminder (or film the Twilio outbound call ringing a real phone next to the desk, trimming the trial banner) and enter **5678** to hear the corrected 4 Dec date. |
+| 2:15–2:42 | New call: stale record and callback | Use **“छह सात आठ नौ”**, then **“अगली तारीख़ कब है?”**. Pause on **“रिकॉर्ड पुराना है”**. Say **“किसी से बात करनी है”** and show the open request in Today’s queue / Callbacks. |
+| 2:42–2:55 | Show the desk and synthetic status | “The prototype uses synthetic reviewed records, with India-hosted or record-only deployment planned for a 50-litigant Sitapur legal-aid pilot.” |
 
 ## Live recovery
 
-If a voice turn stalls, press the mapped key or type the exact phrase from the script. For the main case the sequence is **1234**, **1** to pick, then **1**, **2**, **3**, **4**, **9**, **#**. For the stale case use **6789**, **1**, **0**. A new call starts with PIN verification. If the microphone cannot be used, keep Tareekh's text and source panel in frame to show the same server flow.
-
-Keep a backup recording of the working flow alongside the live demo. Before export, verify that the date, certified copy, correction, PIN-gated reminder and stale response are legible or audible. Use the measured results of the five-user test only after the team has run it.
+If a voice turn stalls, press the mapped key or type the exact phrase from the script. For the main case the sequence is **1234**, **1** to pick the case, then **1**, **2**, **3**, **4**, **9**, **#**. For the stale case use **6789**, **1**, **0**. Keep a backup browser recording alongside any live Twilio phone shot. Use only measured numbers from the five-user test and Wispr Flow stats once completed.

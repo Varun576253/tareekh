@@ -54,7 +54,7 @@ export function AdminCallers({ data, mutate, busy }: { data: AdminData; mutate: 
 
   return <div className="admin-two-columns callers-grid">
     <section className="card admin-card" aria-labelledby="enrol-heading">
-      <div className="admin-card-heading"><span className="heading-icon"><Icon name="people" /></span><div><h2 id="enrol-heading">{t("Enrol a caller")}</h2><p>{t("Confirm the caller’s case and role with them before linking access.")}</p></div></div>
+      <div className="admin-card-heading"><div><h2 id="enrol-heading">{t("Enrol a caller")}</h2><p>{t("Confirm the caller’s case and role with them before linking access.")}</p></div></div>
       <form className="admin-form" onSubmit={(event) => void enrol(event)} data-testid="enrol-form">
         <label>{t("Caller name")}<input required name="name" maxLength={100} placeholder={t("Synthetic caller name")} /></label>
         <label>{t("Masked phone label")}<input required name="phoneMasked" maxLength={25} placeholder="XXXXXX1212" /></label>
@@ -71,7 +71,7 @@ export function AdminCallers({ data, mutate, busy }: { data: AdminData; mutate: 
       </form>
     </section>
     <section className="card admin-card" aria-labelledby="callers-heading">
-      <div className="admin-card-heading"><span className="heading-icon source-icon"><Icon name="lock" /></span><div><h2 id="callers-heading">{t("Manage caller access")}</h2><p>{t("Check case links and update consent.")}</p></div></div>
+      <div className="admin-card-heading"><div><h2 id="callers-heading">{t("Manage caller access")}</h2><p>{t("Check case links and update consent.")}</p></div></div>
       <label className="search-field">{t("Find caller")}<input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder={t("Name or masked phone label")} /></label>
       <div className="caller-list">
         {callers.map((caller) => <details className="caller-row" key={caller.id} data-testid={`caller-${caller.id}`}>

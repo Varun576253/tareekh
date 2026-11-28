@@ -34,7 +34,6 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [interim, setInterim] = useState('');
   const [notice, setNotice] = useState('');
   const [browserInput, setBrowserInput] = useState<'hi' | 'en' | ''>('');
-  const [micError, setMicError] = useState(false);
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
@@ -100,7 +99,6 @@ export function CallSimulator({ language, status }: { language: Language; status
     const useSarvam = !browserOnly && !browserInput && sarvam && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
     if (!voiceSupported(Boolean(useSarvam))) { if (force) setNotice(t.useInput); return; }
     setNotice('');
-    setMicError(false);
     setListening(true);
     const events = {
       interim(text: string) {
@@ -127,7 +125,6 @@ export function CallSimulator({ language, status }: { language: Language; status
         setInterim('');
         if (useSarvam && voiceSupported(false)) { listen(reply, true, true); return; }
         voiceRequested.current = false;
-        setMicError(true);
         setNotice(reason === 'permission' ? t.micPermission : reason === 'device' ? `${t.speechOff}. ${t.useInput}` : t.voiceFailed);
       },
     };
@@ -162,7 +159,16 @@ export function CallSimulator({ language, status }: { language: Language; status
       setSlow(nextSlow);
       window.sessionStorage.setItem('tareekh-slow', nextSlow ? '1' : '0');
     }
-    const service = { role: 'service' as const, text: reply.text, gloss: reply.gloss, language: reply.language };
+    const service: Turn = {
+      role: 'service',
+      text: reply.text,
+      gloss: reply.gloss,
+      language: reply.language,
+      hearingDate: reply.hearingDate,
+      caseLabel: reply.caseLabel,
+      court: reply.court,
+      source: reply.source,
+    };
     if (reply.stage === 'ended') {
       voiceRequested.current = false;
       setCanRepeat(false);
@@ -298,7 +304,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     <main className="site-shell simulator-shell" id="main-content" data-active={isActive}>
       <section className="simulator-intro">
         <div>
-          <span className="synthetic-tag mobile-synthetic"><Icon name="shield" size={15} />{t.synthetic}</span>
+          <span className="synthetic-tag mobile-synthetic">{t.synthetic}</span>
           <h1>{t.title}</h1>
           <p>{t.subtitle}</p>
         </div>
@@ -355,8 +361,8 @@ export function CallSimulator({ language, status }: { language: Language; status
           <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'record_question', 'unknown'].includes(call.intent ?? ''))} />
         </div>}
       </div>
-      <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />
-      <p className="privacy-note"><Icon name="shield" size={18} />{t.privacy}</p>
+      <StatusBar labels={t} />
+      <p className="privacy-note">{t.privacy}</p>
     </main>
   );
 }

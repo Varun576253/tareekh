@@ -162,9 +162,14 @@ export function hashPhone(phone: string): string | null {
   return createHmac('sha256', secret).update(normalized).digest('hex');
 }
 
+function scryptCost(): number {
+  const raw = Number(process.env.PIN_SCRYPT_COST);
+  return Number.isInteger(raw) && raw >= 16 && (raw & (raw - 1)) === 0 ? raw : 16384;
+}
+
 export function hashPin(pin: string): string {
   const salt = randomBytes(16).toString('hex');
-  return `${salt}:${scryptSync(pin, salt, 32).toString('hex')}`;
+  return `${salt}:${scryptSync(pin, salt, 32, { N: scryptCost() }).toString('hex')}`;
 }
 
 export function verifyPin(pin: string, hash: string): boolean {
@@ -172,7 +177,7 @@ export function verifyPin(pin: string, hash: string): boolean {
   if (!/^[0-9]{4}$/.test(pin) || !/^[a-f\d]{32}$/.test(salt ?? '') || !/^[a-f\d]{64}$/.test(digest ?? '')) {
     return false;
   }
-  return timingSafeEqual(scryptSync(pin, salt, 32), Buffer.from(digest, 'hex'));
+  return timingSafeEqual(scryptSync(pin, salt, 32, { N: scryptCost() }), Buffer.from(digest, 'hex'));
 }
 
 export function usesDemoClock(): boolean {
