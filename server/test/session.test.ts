@@ -59,6 +59,17 @@ describe('call turns', () => {
     expect(calls.input(line, sessionId, 'key', '#').stage).toBe('ended');
   });
 
+  it('treats browser 0 confidence as unavailable and accepts repeated case choice during confirmation', () => {
+    const first = calls.start('zero-conf', false).sessionId;
+    calls.input('zero-conf', first, 'text', '1234');
+    expect(calls.input('zero-conf', first, 'speech', 'नंबर 1', 0)).toMatchObject({ stage: 'questions', caseLabel: 'OS 214/2019' });
+
+    const second = calls.start('repeat-case', false).sessionId;
+    calls.input('repeat-case', second, 'text', '1234');
+    expect(calls.input('repeat-case', second, 'speech', 'नंबर 1', 0.35).text).toContain('मामला नंबर 1');
+    expect(calls.input('repeat-case', second, 'speech', 'केस नंबर 1', 0.35)).toMatchObject({ stage: 'questions', caseLabel: 'OS 214/2019' });
+  });
+
   it('preserves the helper limit in the voice answer and the source panel', () => {
     const { sessionId } = calls.start(line, false);
     calls.input(line, sessionId, 'text', '1122');

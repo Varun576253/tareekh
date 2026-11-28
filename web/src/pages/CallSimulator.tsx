@@ -47,8 +47,9 @@ export function CallSimulator({ language, status }: { language: Language; status
   const silenceCount = useRef(0);
   const scenariosRef = useRef<HTMLDetailsElement>(null);
   const sarvam = status?.sarvam.status === 'configured';
+  const serverStt = status?.stt?.status === 'configured' || sarvam;
   const isActive = Boolean(call && call.stage !== 'ended');
-  const micReady = voiceSupported(Boolean(sarvam && call?.stage === 'questions'));
+  const micReady = voiceSupported(Boolean(serverStt && call?.stage === 'questions'));
 
   useEffect(() => {
     if (isActive) return;
@@ -96,7 +97,7 @@ export function CallSimulator({ language, status }: { language: Language; status
 
   function listen(reply: CallReply, force = false, browserOnly = false) {
     if (reply.stage === 'ended' || (!force && !voiceRequested.current)) return;
-    const useSarvam = !browserOnly && !browserInput && sarvam && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
+    const useSarvam = !browserOnly && !browserInput && serverStt && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
     if (!voiceSupported(Boolean(useSarvam))) { if (force) setNotice(t.useInput); return; }
     setNotice('');
     setListening(true);
@@ -349,7 +350,7 @@ export function CallSimulator({ language, status }: { language: Language; status
                 const selected = event.target.value;
                 setBrowserInput(selected === 'hi' || selected === 'en' ? selected : '');
               }}>
-                <option value="">{sarvam ? (language === 'hi' ? 'अपने आप' : 'Auto-detect') : (language === 'hi' ? 'जवाब की भाषा' : 'Same as replies')}</option>
+                <option value="">{serverStt ? (language === 'hi' ? 'अपने आप' : 'Auto-detect') : (language === 'hi' ? 'जवाब की भाषा' : 'Same as replies')}</option>
                 <option value="hi">हिंदी</option>
                 <option value="en">English</option>
               </select>

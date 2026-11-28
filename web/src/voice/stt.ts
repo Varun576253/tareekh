@@ -95,11 +95,11 @@ export function listenBrowser(events: VoiceEvents, language: 'hi' | 'en' | 'kn' 
       }
       settle(() => {
         recognition.abort();
-        events.result(full, speech.confidence, alternatives.length ? alternatives : undefined);
+        events.result(full, speech.confidence > 0 ? speech.confidence : undefined, alternatives.length ? alternatives : undefined);
       });
     } else if (!done) {
       latestInterim = full;
-      latestConfidence = speech.confidence;
+      latestConfidence = speech.confidence > 0 ? speech.confidence : undefined;
       timeout();
       events.interim(full);
     }

@@ -2,7 +2,7 @@ import express, { Router } from 'express';
 import { getCachedAudio } from '../audio.js';
 import type { Db } from '../db.js';
 import { nowIso } from '../db.js';
-import { sarvamStatus, synthesize, transcribe } from '../sarvam.js';
+import { sarvamStatus, sttStatus, synthesize, transcribe } from '../sarvam.js';
 import { liveDemoEnabled, recentLiveTurns, subscribeLiveTurns } from '../live.js';
 import type { CallService } from '../session.js';
 import type { TelephonyAdapter } from '../telephony.js';
@@ -26,7 +26,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
     res.json({ status: 'ok' });
   });
   router.get('/status', (_req, res) => res.json({
-    sarvam: sarvamStatus(), telephony: telephony.status(), synthetic: true, clock: nowIso(db),
+    sarvam: sarvamStatus(), stt: sttStatus(), telephony: telephony.status(), synthetic: true, clock: nowIso(db),
     usingDefaultPassword: !process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === 'tareekh-demo',
     liveCalls: liveDemoEnabled(),
   }));
@@ -60,7 +60,7 @@ export function statusRoutes(db: Db, calls: CallService, telephony: TelephonyAda
   });
 
   router.post('/voice/stt', express.raw({ type: ['audio/*', 'video/webm'], limit: '2mb' }), async (req, res) => {
-    if (sarvamStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });
+    if (sttStatus().status === 'key not set') return res.status(503).json({ error: 'Speech provider key not set.' });
     const mime = req.get('content-type')?.split(';')[0] ?? '';
     if (!Buffer.isBuffer(req.body) || !req.body.length || !/^(?:audio\/(?:webm|wav|ogg|mp4)|video\/webm)$/.test(mime)) {
       return res.status(400).json({ error: 'Record a short utterance in a supported audio format.' });

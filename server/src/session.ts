@@ -996,7 +996,7 @@ export function createCallService(db: Db) {
       }
       session.silences = 0;
       const selected = [value, ...altList].map(parseLanguage).find(Boolean);
-      if (selected && allowedReplyLanguages().has(selected) && (kind !== 'speech' || confidence === undefined || confidence >= 0.55)) {
+      if (selected && allowedReplyLanguages().has(selected) && (kind !== 'speech' || confidence === undefined || confidence === 0 || confidence >= 0.55)) {
         session.language = selected;
         session.unheard = 0;
         return selectCase(session);
@@ -1024,7 +1024,7 @@ export function createCallService(db: Db) {
     }
     if (session.stage === 'locked') return intent === 'callback' ? callback(session) : reply(session, prompts.locked);
 
-    const uncertain = kind === 'speech' && confidence !== undefined && confidence < 0.55;
+    const uncertain = kind === 'speech' && confidence !== undefined && confidence > 0 && confidence < 0.55;
     if (session.stage === 'pin') {
       if (uncertain) return askAgain(session);
       if (kind !== 'key' && intent === 'callback') return callback(session);
@@ -1035,16 +1035,18 @@ export function createCallService(db: Db) {
     session.confirmation = undefined;
     const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही)[.!?।]*$/i.test(resolvedValue.trim());
     const denied = /^(?:no|nahi|nahin|नहीं|नही)[.!?।]*$/i.test(resolvedValue.trim());
-    if (confirmation && (uncertain || denied)) return askAgain(session);
+    const confirmedCase = confirmation?.type === 'case' && (agreed || parseCaseChoice(resolvedValue) === confirmation.choice);
+    const confirmedIntent = confirmation?.type === 'intent' && (agreed || intent === confirmation.intent);
+    if (confirmation && (denied || (uncertain && !confirmedCase && !confirmedIntent))) return askAgain(session);
 
     if (session.stage === 'pick') {
       if (intent === 'callback') return callback(session);
       if (!speakAllowed(session)) return reply(session, prompts.restricted);
-      const choice = confirmation?.type === 'case' && agreed ? confirmation.choice : parseCaseChoice(resolvedValue);
+      const choice = confirmedCase ? confirmation!.choice : parseCaseChoice(resolvedValue);
       const authorized = links(session.callerId!).filter((item) => !session.reminder || session.reminder.caseId === item.caseId);
       const link = choice === null ? undefined : authorized[choice - 1];
       if (!link) return askAgain(session);
-      if (uncertain) {
+      if (uncertain && !confirmedCase) {
         if (session.unheard >= 1) return askAgain(session);
         session.unheard++;
         session.confirmation = { type: 'case', choice: choice! };
@@ -1054,8 +1056,8 @@ export function createCallService(db: Db) {
       return choose(session, link);
     }
 
-    const picked = confirmation?.type === 'intent' && agreed ? confirmation.intent : intent;
-    if (uncertain) {
+    const picked = confirmedIntent ? confirmation!.intent : intent;
+    if (uncertain && !confirmedIntent) {
       const label = confirmationLabels[picked];
       if (!label) return askAgain(session);
       if (session.unheard >= 1) return askAgain(session);

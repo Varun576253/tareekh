@@ -145,3 +145,22 @@ it('searches older reviewed orders and retries an empty response with the second
     db.close();
   }
 });
+
+it('uses Groq whisper-large-v3-turbo for speech-to-text when Sarvam is unset or fails', async () => {
+  const { sttStatus, transcribe } = await import('../src/sarvam.js');
+  vi.stubEnv('SARVAM_API_KEY', '');
+  vi.stubEnv('GROQ_API_KEY', 'test-groq-key');
+  expect(sttStatus().status).toBe('configured');
+
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ text: 'अगली तारीख़ कब है?' }));
+  const direct = await transcribe(Buffer.from('webm-audio'), 'audio/webm', 4000, 'unknown');
+  expect(direct.text).toBe('अगली तारीख़ कब है?');
+  expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/openai/v1/audio/transcriptions');
+
+  vi.stubEnv('SARVAM_API_KEY', 'exhausted-sarvam');
+  fetchMock.mockResolvedValueOnce(new Response(null, { status: 402 }))
+    .mockResolvedValueOnce(Response.json({ text: 'क्या लाना है?' }));
+  const fallback = await transcribe(Buffer.from('wav-audio'), 'audio/wav', 4000, 'hi-IN');
+  expect(fallback.text).toBe('क्या लाना है?');
+  expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/openai/v1/audio/transcriptions');
+});
