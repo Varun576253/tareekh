@@ -1,8 +1,12 @@
+import type { Language } from '../i18n';
+
+const bcp47: Record<Language, string> = { hi: 'hi-IN', en: 'en-IN', kn: 'kn-IN', te: 'te-IN' };
+
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   window.speechSynthesis.getVoices();
 }
 
-const browserVoiceFor = (language: 'hi' | 'en') => {
+const browserVoiceFor = (language: Language) => {
   const locale = language + '-in';
   const voices = window.speechSynthesis.getVoices();
   return voices.find((voice) => voice.lang.toLowerCase() === locale && voice.localService)
@@ -10,7 +14,7 @@ const browserVoiceFor = (language: 'hi' | 'en') => {
     ?? voices.find((voice) => voice.lang.toLowerCase().startsWith(language + '-'));
 };
 
-export function speak(text: string, done: () => void, sarvamSession?: string, pace = 0.9, language: 'hi' | 'en' = 'hi') {
+export function speak(text: string, done: () => void, sarvamSession?: string, pace = 0.9, language: Language = 'hi') {
   const safePace = Math.min(1.15, Math.max(0.65, pace));
   const controller = new AbortController();
   let ended = false;
@@ -39,7 +43,7 @@ export function speak(text: string, done: () => void, sarvamSession?: string, pa
     if (ended) return;
     if (!('speechSynthesis' in window)) { queueMicrotask(finish); return; }
     utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = language === 'en' ? 'en-IN' : 'hi-IN';
+    utterance.lang = bcp47[language] ?? 'hi-IN';
     utterance.rate = safePace;
     utterance.voice = browserVoiceFor(language) ?? null;
     utterance.onend = finish;

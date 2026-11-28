@@ -18,8 +18,11 @@ it('verifies the PIN before exposing a language choice, then answers spoken Engl
     const { sessionId } = calls.start(line, { chooseLanguage: true });
     const input = (value: string, kind: 'key' | 'speech' = 'key') => calls.input(line, sessionId, kind, value);
     expect(input('4321').stage).toBe('pin');
-    expect(input('1234')).toMatchObject({ stage: 'language', language: 'hi' });
-    expect(input('3').stage).toBe('language');
+    const pinOk = input('1234');
+    expect(pinOk).toMatchObject({ stage: 'language', language: 'hi' });
+    expect(pinOk.text).toContain('ಕನ್ನಡ');
+    expect(pinOk.text).toContain('తెలుగు');
+    expect(input('5').stage).toBe('language');
     expect(input('1')).toMatchObject({ stage: 'pick', language: 'hi' });
     expect(input('1').stage).toBe('questions');
     const query = 'Was the other side’s lawyer there?';
@@ -83,6 +86,51 @@ it('validates model-selected fields and respects the date-only access scope', as
     const direction = calls.input(line, sessionId, 'text', 'Was the other side’s lawyer there?');
     expect(direction.answered).toBe(false);
     expect(direction.source).toBeUndefined();
+  } finally {
+    db.close();
+  }
+});
+
+it('supports Kannada and Telugu post-PIN language selection and grounded replies', () => {
+  const db = openDatabase(':memory:');
+  try {
+    seedDatabase(db);
+    const calls = createCallService(db);
+
+    const knSession = calls.start('kn-browser', { chooseLanguage: true }).sessionId;
+    const knInput = (value: string, kind: 'key' | 'text' | 'speech' = 'key') => calls.input('kn-browser', knSession, kind, value);
+    knInput('1234');
+    expect(knInput('3')).toMatchObject({ stage: 'pick', language: 'kn' });
+    knInput('1');
+    expect(knInput('ಮುಂದಿನ ದಿನಾಂಕ ಯಾವಾಗ?', 'speech')).toMatchObject({
+      language: 'kn',
+      answered: true,
+      intent: 'next_date',
+      text: expect.stringContaining('4 ಡಿಸೆಂಬರ್ 2026'),
+    });
+    expect(knInput('Which court is my case in?', 'text')).toMatchObject({
+      language: 'kn',
+      answered: true,
+      intent: 'court_info',
+      text: expect.stringMatching(/[\u0C80-\u0CFF]/),
+    });
+
+    const teSession = calls.start('te-browser', { chooseLanguage: true }).sessionId;
+    const teInput = (value: string, kind: 'key' | 'text' | 'speech' = 'key') => calls.input('te-browser', teSession, kind, value);
+    teInput('1234');
+    expect(teInput('తెలుగు', 'text')).toMatchObject({ stage: 'pick', language: 'te' });
+    teInput('1');
+    expect(teInput('తదుపరి విచారణ తేదీ ఎప్పుడు?', 'speech')).toMatchObject({
+      language: 'te',
+      answered: true,
+      intent: 'next_date',
+      text: expect.stringContaining('4 డిసెంబర్ 2026'),
+    });
+    expect(teInput('What should I bring to court?', 'text')).toMatchObject({
+      language: 'te',
+      answered: true,
+      text: expect.stringMatching(/[\u0C00-\u0C7F]/),
+    });
   } finally {
     db.close();
   }

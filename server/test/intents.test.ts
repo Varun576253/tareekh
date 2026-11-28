@@ -15,46 +15,49 @@ const utterances: Record<Intent, string[]> = {
     'तारीख बताओ', 'तारीख़ क्या है', 'tareekh batao', 'date kya hai', 'hearing date',
     'तालीख कब बा', 'peshi kab ba', 'hamka kab jaay ka hai', 'हमका कब जाए का है?', 'kachahri kab jaana hai',
     'kab bulaya hai', 'hamar case kab lagi', 'mere case ka faisla kab aayega',
+    'ಮುಂದಿನ ದಿನಾಂಕ ಯಾವಾಗ?', 'తదుపరి విచారణ తేదీ ఎప్పుడు?',
   ],
   last_order: [
     'pichhli baar kya hua', 'last hearing', 'kya hua tha', 'what happened last time?',
     'पिछली बार क्या हुआ', 'पिछली सुनवाई', 'पिछले आदेश में क्या है?', 'पिछला आदेश', 'पिछला ऑर्डर',
     'last order', 'previous hearing', 'pichli bar kya huwa', 'pichale order ka batao',
     'order me kya likha tha', 'ऑर्डर में क्या लिखा?', 'pichhla aadesh', 'का भयल पिछला आदेश में',
-    'jaj saahab ne ka kaha',
+    'jaj saahab ne ka kaha', 'ಹಿಂದಿನ ವಿಚಾರಣೆಯಲ್ಲಿ ಏನಾಯಿತು?', 'గత విచారణలో ఏమైంది?',
   ],
   documents: [
     'kya lana hai', 'kaunse kagaz', 'कोन से कागज़', 'क्या लेकर आना है?', 'क्या ले कर आना है?', 'क्या जमा करना है',
     'kaunsa kagaj', 'kaun sa dastaavez', 'which documents should I bring?', 'what should I file?', 'paper?',
     'certified copy', 'khatauni chahiye?', 'dastavez', 'pichli baar kya laana bola tha', 'explicit directions',
     'कवन कागज़ लावे के बा', 'khatauni lani hai kya', 'kaagad ka laye ka hai',
+    'ಯಾವ ದಾಖಲೆಗಳನ್ನು ತರಬೇಕು?', 'ఏ పత్రాలు తీసుకురావాలి?',
   ],
   attendance: [
     'mujhe khud jaana hai?', 'क्या मुझे स्वयं उपस्थित होना है?', 'do I need to attend?',
     'hazir hona hai?', 'jana jaruri hai?', 'मुझे जाना पड़ेगा?', 'kya mujhe haazir hona hai?',
     'personal attendance', 'personally go', 'in person', 'must I appear?', 'हाज़िरी का क्या?',
     'mujhe aana padega', 'मुझे खुद आना है', 'हमका खुद जाए के परी',
+    'ನಾನು ಸ್ವತಃ ಹಾಜರಾಗಬೇಕೇ?', 'నేను స్వయంగా హాజరు కావాలా?',
   ],
-  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary', 'mera case kahaan tak pahuncha', 'kya karna padega ab'],
-  court_info: ['कौन सा कोर्ट है?', 'अदालत कहाँ है?', 'which court', 'kaun sa court'],
-  glossary: ['warrant kya hota hai', 'khatauni ka matlab', 'ex parte kya hota hai', 'समन का अर्थ', 'Lok Adalat kya hai', 'ex parte kya hai'],
-  legal_aid: ['15100', 'muft vakil chahiye', 'free legal aid', 'मुफ़्त कानूनी मदद'],
+  summary: ['पूरी जानकारी बताओ', 'सब कुछ बताओ', 'poora batao', 'kal kya karna hai', 'summary', 'mera case kahaan tak pahuncha', 'kya karna padega ab', 'ಪೂರ್ತಿ ಮಾಹಿತಿ ಕೊಡಿ', 'పూర్తి వివరాలు చెప్పండి'],
+  court_info: ['कौन सा कोर्ट है?', 'अदालत कहाँ है?', 'which court', 'kaun sa court', 'ಯಾವ ಕೋರ್ಟ್‌ನಲ್ಲಿದೆ?', 'ఏ కోర్టులో ఉంది?'],
+  glossary: ['warrant kya hota hai', 'khatauni ka matlab', 'ex parte kya hota hai', 'समन का अर्थ', 'Lok Adalat kya hai', 'ex parte kya hai', 'ವಾರಂಟ್ ಎಂದರೇನು?', 'వారెంట్ అంటే ఏమిటి?'],
+  legal_aid: ['15100', 'muft vakil chahiye', 'free legal aid', 'मुफ़्त कानूनी मदद', 'ಉಚಿತ ಕಾನೂನು ನೆರವು', 'ఉచిత న్యాయ సహాయం'],
   safety_money: ['paise maang rahe hain', 'OTP maanga', 'पैसे मांग रहे हैं'],
   safety_threat: ['mujhe dhamki mil rahi hai', 'जान का खतरा है'],
   affirm: ['ji haan', 'haan', 'जी हाँ'],
-  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly', 'mujhe kuch samajh nahi aaya', 'nahi samjha'],
-  repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh', 'एक बार फिर', 'सुनाई नहीं दिया'],
+  slower: ['धीरे बोलो', 'आराम से बताइए', 'dheere bolo', 'speak slowly', 'mujhe kuch samajh nahi aaya', 'nahi samjha', 'ನಿಧಾನವಾಗಿ ಹೇಳಿ', 'నెమ్మదిగా చెప్పండి'],
+  repeat: ['dobara', 'phir se bolo', 'repeat', 'फिर बोलो', 'दोबारा बताओ', 'ek baar aur', 'once more', 'fir se tareekh', 'एक बार फिर', 'सुनाई नहीं दिया', 'ಮತ್ತೆ ಹೇಳಿ', 'మళ్ళీ చెప్పండి'],
   callback: [
     'kisi se baat karni hai', 'call back please', 'स्वयंसेवक से बात करनी है', 'कॉल बैक',
     'मुझे इंसान से बात करना है', 'talk to someone', 'human help', 'sahayata chahiye', 'फोन वापस करो',
-    'madad chahiye', 'मदद चाहिए', 'help please',
+    'madad chahiye', 'मदद चाहिए', 'help please', 'ಸ್ವಯಂಸೇವಕರೊಂದಿಗೆ ಮಾತನಾಡಬೇಕು', 'వాలంటీర్‌తో మాట్లాడాలి',
   ],
-  end: ['bas', 'dhanyavaad', 'band karo', 'धन्यवाद', 'bye', 'फोन काट दो', 'ab call band kar do', 'hang up', 'शुक्रिया'],
+  end: ['bas', 'dhanyavaad', 'band karo', 'धन्यवाद', 'bye', 'फोन काट दो', 'ab call band kar do', 'hang up', 'शुक्रिया', 'ಧನ್ಯವಾದ', 'ధన్యవాదాలు'],
   advice: [
     'case jeetungi?', 'kya karun?', 'क्या करना चाहिए', 'मैं केस जीतूंगी क्या?', 'will I win the case?',
     'what should i do?', 'kya hoga agar main nahi gayi', 'क्या होगा अगर मैं नहीं आई?', 'vakil ka number',
   ],
-  menu: ['menu', 'options', 'क्या पूछ सकते हैं?', 'विकल्प बताओ', 'kya pooch sakte hain'],
+  menu: ['menu', 'options', 'क्या पूछ सकते हैं?', 'विकल्प बताओ', 'kya pooch sakte hain', 'ಆಯ್ಕೆಗಳು', 'ఎంపికలు'],
   unknown: ['namaste', 'hello hello', '', 'mera gaon biswan hai', 'weather in Sitapur', 'theek hai'],
 };
 
@@ -101,7 +104,14 @@ describe('calendar dates and India reminder time', () => {
   ])('validates %s', (input, expected) => expect(parseDate(input)).toBe(expected));
 
   it('computes Friday for the documented Ramkali date in every host timezone', () => {
-    expect(describeDate('2026-12-04')).toMatchObject({ latin: '4 December 2026', weekdayLatin: 'Shukravaar' });
+    expect(describeDate('2026-12-04')).toMatchObject({
+      latin: '4 December 2026',
+      weekdayLatin: 'Shukravaar',
+      kannada: '4 ಡಿಸೆಂಬರ್ 2026',
+      weekdayKannada: 'ಶುಕ್ರವಾರ',
+      telugu: '4 డిసెంబర్ 2026',
+      weekdayTelugu: 'శుక్రవారం',
+    });
     expect(reminderTime('2026-12-04')).toBe('2026-12-03T12:30:00.000Z');
   });
 

@@ -33,7 +33,7 @@ export function Phone({ labels: t, ...state }: PhoneProps) {
   const micLabel = !active ? state.stage === 'ended' ? t.startAgain : t.start
     : state.listening ? t.stop : !state.supported ? t.speechOff : state.speaking ? t.interrupt : t.tap;
   const stageHint = state.stage === 'pin' ? t.privacyNote : state.stage === 'pick' ? t.choose :
-    state.stage === 'language' ? 'हिंदी / English' : state.stage === 'locked' ? t.locked : active ? t.requests : t.introHint;
+    state.stage === 'language' ? 'हिंदी / English / ಕನ್ನಡ / తెలుగు' : state.stage === 'locked' ? t.locked : active ? t.requests : t.introHint;
 
   return (
     <section className="phone" aria-label={t.line} data-testid="phone-panel">

@@ -33,7 +33,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [slow, setSlow] = useState(storedSlow);
   const [interim, setInterim] = useState('');
   const [notice, setNotice] = useState('');
-  const [browserInput, setBrowserInput] = useState<'hi' | 'en' | ''>('');
+  const [browserInput, setBrowserInput] = useState<Language | ''>('');
   const [micError, setMicError] = useState(false);
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
@@ -336,16 +336,18 @@ export function CallSimulator({ language, status }: { language: Language; status
           onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')}
           microphoneLanguage={call?.stage === 'questions' && voiceSupported(false) ? (
             <label className="mic-language">
-              {language === 'hi' ? 'बोलने की भाषा' : 'Microphone language'}
+              {t.micLanguage}
               <select value={browserInput} onChange={(event) => {
                 voiceRequested.current = false;
                 clearCapture();
                 const selected = event.target.value;
-                setBrowserInput(selected === 'hi' || selected === 'en' ? selected : '');
+                setBrowserInput(selected === 'hi' || selected === 'en' || selected === 'kn' || selected === 'te' ? selected : '');
               }}>
-                <option value="">{sarvam ? (language === 'hi' ? 'अपने आप' : 'Auto-detect') : (language === 'hi' ? 'जवाब की भाषा' : 'Same as replies')}</option>
+                <option value="">{sarvam ? t.autoDetect : t.sameAsReplies}</option>
                 <option value="hi">हिंदी</option>
                 <option value="en">English</option>
+                <option value="kn">ಕನ್ನಡ</option>
+                <option value="te">తెలుగు</option>
               </select>
             </label>
           ) : undefined} />
@@ -355,7 +357,7 @@ export function CallSimulator({ language, status }: { language: Language; status
           <SourcePanel labels={t} language={language} source={call?.source} summaryText={call?.source ? `${call.text}\n${call.gloss}` : undefined} blocked={Boolean(call?.answered === false && call.stage === 'questions' && ['next_date', 'last_order', 'documents', 'attendance', 'summary', 'record_question', 'unknown'].includes(call.intent ?? ''))} />
         </div>}
       </div>
-      <StatusBar labels={t} statuses={status} voiceReady={micReady && !micError} />
+      <StatusBar labels={t} language={language} statuses={status} voiceReady={micReady && !micError} />
       <p className="privacy-note"><Icon name="shield" size={18} />{t.privacy}</p>
     </main>
   );

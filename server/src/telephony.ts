@@ -143,18 +143,20 @@ export function legalAidDestination(): string | undefined {
   return dial && /^\+[1-9]\d{7,14}$/.test(dial) ? dial : undefined;
 }
 
+const twilioLocale = { hi: 'hi-IN', en: 'en-IN', kn: 'kn-IN', te: 'te-IN' } as const;
+
 export function renderVoiceXml(
-  turn: { text: string; stage: string; sessionId: string; language?: 'hi' | 'en'; dialNumber?: string },
+  turn: { text: string; stage: string; sessionId: string; language?: 'hi' | 'en' | 'kn' | 'te'; dialNumber?: string },
   actionUrl = '/api/call/voice-webhook',
   options?: { audioUrl?: string; phoneStt?: 'saaras' | 'twilio' },
 ) {
   const spoken = escapeXml(turn.text);
-  const language = turn.language === 'en' ? 'en-IN' : 'hi-IN';
+  const language = twilioLocale[turn.language ?? 'hi'];
   const sayVoice = escapeXml((turn.language === 'en' ? process.env.SAY_VOICE_EN : process.env.SAY_VOICE)?.trim() || 'Polly.Aditi');
   const promptTag = options?.audioUrl
     ? `<Play>${escapeXml(options.audioUrl)}</Play>`
     : turn.stage === 'language'
-      ? '<Say language="hi-IN" voice="Polly.Aditi">हिंदी में जवाब सुनने के लिए एक दबाइए।</Say><Say language="en-IN" voice="Polly.Aditi">For English replies, press two.</Say>'
+      ? '<Say language="hi-IN" voice="Polly.Aditi">हिंदी में जवाब सुनने के लिए एक दबाइए।</Say><Say language="en-IN" voice="Polly.Aditi">For English replies, press two.</Say><Say language="kn-IN">ಕನ್ನಡದಲ್ಲಿ ಉತ್ತರ ಕೇಳಲು ಮೂರು ಒತ್ತಿರಿ.</Say><Say language="te-IN">తెలుగులో సమాధానం కోసం నాలుగు నొక్కండి.</Say>'
       : `<Say language="${language}" voice="${sayVoice}">${spoken}</Say>`;
   if (turn.dialNumber && turn.dialNumber === legalAidDestination()) {
     const from = process.env.TELEPHONY_FROM_NUMBER?.trim();

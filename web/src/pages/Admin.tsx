@@ -37,7 +37,7 @@ export function Admin({ status }: { status: Status | null }) {
   }
 
   function fail(error: unknown) {
-    setNotice({ type: 'error', message: error instanceof Error ? error.message : t("The volunteer service could not be reached.") });
+    setNotice({ type: 'error', message: error instanceof Error ? t(error.message) : t("The volunteer service could not be reached.") });
     if (error instanceof ApiError && error.status === 401) logout();
   }
 

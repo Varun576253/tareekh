@@ -80,9 +80,11 @@ export function Transcript({ labels: t, language, turns, call, interim, entry, p
       </div>
       {active && !readOnly && <>
         {stage === 'pin' && <p className="voice-hint"><Icon name="mic" size={14} />{t.pinExample}</p>}
-        {stage === 'language' && <div className="case-buttons" role="group" aria-label={language === 'hi' ? 'जवाब की भाषा' : 'Reply language'}>
+        {stage === 'language' && <div className="case-buttons" role="group" aria-label={t.replyLanguage}>
           <button className="button light-button" type="button" data-testid="reply-hindi" lang="hi" disabled={pending} onClick={() => onPick(1)}>हिंदी</button>
           <button className="button light-button" type="button" data-testid="reply-english" lang="en" disabled={pending} onClick={() => onPick(2)}>English</button>
+          <button className="button light-button" type="button" data-testid="reply-kannada" lang="kn" disabled={pending} onClick={() => onPick(3)}>ಕನ್ನಡ</button>
+          <button className="button light-button" type="button" data-testid="reply-telugu" lang="te" disabled={pending} onClick={() => onPick(4)}>తెలుగు</button>
         </div>}
         {stage === 'pick' && !!call?.cases?.length && <div className="case-buttons" aria-label={t.choose}>
           {call.cases.map(({ number, label }) => <button key={number} className="button light-button" type="button" data-testid={`case-${number}`} disabled={pending} onClick={() => onPick(number)}>{number}. {label}</button>)}

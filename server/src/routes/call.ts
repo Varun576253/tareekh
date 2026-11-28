@@ -196,8 +196,10 @@ export function callRoutes(calls: CallService, telephony?: TelephonyAdapter, db?
       return res.type('application/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
     }
     const language = calls.language(sessionId, String(req.body?.CallSid || callerLine(req)));
-    const text = language === 'en' ? dialFailurePrompt.english! : phoneSafeHindi(dialFailurePrompt.text);
-    const gloss = language === 'en' ? text : dialFailurePrompt.gloss;
+    const text = language === 'hi'
+      ? phoneSafeHindi(dialFailurePrompt.text)
+      : (dialFailurePrompt[language === 'en' ? 'english' : language === 'kn' ? 'kannada' : 'telugu'] ?? dialFailurePrompt.english!);
+    const gloss = language === 'hi' ? dialFailurePrompt.gloss : text;
     const ttsStart = performance.now();
     const audioId = await ensureTurnAudio(text, 0.9, 2500, false, language);
     const now = performance.now();

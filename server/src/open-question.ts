@@ -86,7 +86,7 @@ export async function selectOpenTopics(question: string, dateOnly: boolean): Pro
         },
         messages: [
           { role: 'system', content: [
-              'Select only the fields that directly answer the caller’s question in English, Hindi or Hinglish.',
+              'Select only the fields that directly answer the caller’s question in English, Hindi, Hinglish, Kannada, or Telugu.',
               'A question about the day or date the court expects the caller is next_date. Select attendance only for a question about whether someone has to appear in person.',
               'Select verification for a question about when the record was checked or where the date came from.',
               'Example: What day does the court want me back? → {"topics":["next_date"]}',
@@ -138,6 +138,8 @@ export function localOpenQuestion(db: Db, options: {
       text: 'रिकॉर्ड ' + dated.hindi + ' का है। इसे ' + checked.hindi + ' को जाँचा गया।',
       gloss: 'Record ' + dated.latin + ' ka hai. Ise ' + checked.latin + ' ko jaancha gaya.',
       english: 'The record is dated ' + dated.latin + ' and was checked on ' + checked.latin + '.',
+      kannada: `ದಾಖಲೆ ದಿನಾಂಕ ${dated.kannada}. ಇದನ್ನು ${checked.kannada} ರಂದು ಪರಿಶೀಲಿಸಲಾಗಿದೆ.`,
+      telugu: `రికార్డు తేదీ ${dated.telugu}. దీనిని ${checked.telugu} న తనిఖీ చేశారు.`,
     });
   }
 
@@ -158,6 +160,8 @@ export function localOpenQuestion(db: Db, options: {
     text: results.map((item) => item.text).join(' '),
     gloss: results.map((item) => item.gloss).join(' '),
     english: results.map((item) => item.english).join(' '),
+    kannada: results.map((item) => item.kannada ?? item.english).filter(Boolean).join(' '),
+    telugu: results.map((item) => item.telugu ?? item.english).filter(Boolean).join(' '),
     source: results.find((item) => item.source)?.source,
     reason: results.find((item) => item.reason)?.reason,
   };

@@ -56,9 +56,9 @@ export function getCachedAudio(turnId: string): Buffer | null {
   return entry ? entry.wav : null;
 }
 
-export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500, persist = false, language: 'hi' | 'en' = 'hi'): Promise<string | null> {
+export async function ensureTurnAudio(text: string, pace = 0.9, timeoutMs = 2500, persist = false, language: 'hi' | 'en' | 'kn' | 'te' = 'hi'): Promise<string | null> {
   if (sarvamStatus().status !== 'configured' || !text.trim()) return null;
-  const cacheKey = `${language === 'en' ? 'en:' : ''}${pace.toFixed(2)}:${text}`;
+  const cacheKey = `${language !== 'hi' ? `${language}:` : ''}${pace.toFixed(2)}:${text}`;
   const existingId = textToId.get(cacheKey);
   if (existingId && getCachedAudio(existingId)) return existingId;
   const filePath = diskPath(cacheKey);

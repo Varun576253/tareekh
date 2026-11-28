@@ -2,11 +2,21 @@ export const monthHindi = [
   'जनवरी', 'फ़रवरी', 'मार्च', 'अप्रैल', 'मई', 'जून',
   'जुलाई', 'अगस्त', 'सितंबर', 'अक्टूबर', 'नवंबर', 'दिसंबर',
 ];
+const monthKannada = [
+  'ಜನವರಿ', 'ಫೆಬ್ರವರಿ', 'ಮಾರ್ಚ್', 'ಏಪ್ರಿಲ್', 'ಮೇ', 'ಜೂನ್',
+  'ಜುಲೈ', 'ಆಗಸ್ಟ್', 'ಸೆಪ್ಟೆಂಬರ್', 'ಅಕ್ಟೋಬರ್', 'ನವೆಂಬರ್', 'ಡಿಸೆಂಬರ್',
+];
+const monthTelugu = [
+  'జనవరి', 'ఫిబ్రవరి', 'మార్చి', 'ఏప్రిల్', 'మే', 'జూన్',
+  'జులై', 'ఆగస్టు', 'సెప్టెంబర్', 'అక్టోబర్', 'నవంబర్', 'డిసెంబర్',
+];
 const monthLatin = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 export const weekdayHindi = ['रविवार', 'सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार'];
+const weekdayKannada = ['ಭಾನುವಾರ', 'ಸೋಮವಾರ', 'ಮಂಗಳವಾರ', 'ಬುಧವಾರ', 'ಗುರುವಾರ', 'ಶುಕ್ರವಾರ', 'ಶನಿವಾರ'];
+const weekdayTelugu = ['ఆదివారం', 'సోమవారం', 'మంగళవారం', 'బుధవారం', 'గురువారం', 'శుక్రవారం', 'శనివారం'];
 const weekdayLatin = ['Ravivaar', 'Somvaar', 'Mangalvaar', 'Budhvaar', 'Guruvaar', 'Shukravaar', 'Shanivaar'];
 
 export function latinDigits(text: string): string {
@@ -52,8 +62,12 @@ export function describeDate(iso: string) {
   const weekday = date.getUTCDay();
   return {
     hindi: day + ' ' + monthHindi[month] + ' ' + year,
+    kannada: day + ' ' + monthKannada[month] + ' ' + year,
+    telugu: day + ' ' + monthTelugu[month] + ' ' + year,
     latin: day + ' ' + monthLatin[month] + ' ' + year,
     weekdayHindi: weekdayHindi[weekday],
+    weekdayKannada: weekdayKannada[weekday],
+    weekdayTelugu: weekdayTelugu[weekday],
     weekdayLatin: weekdayLatin[weekday],
   };
 }

@@ -41,8 +41,10 @@ function relevantPassages(passages: CasePassage[], query: string, budget: number
   });
 }
 
+export type ReplyLanguage = 'hi' | 'en' | 'kn' | 'te';
+
 async function askModel(key: string, evidence: Evidence[], options: {
-  question: string; history: CaseExchange[]; language: 'hi' | 'en'; retry?: boolean;
+  question: string; history: CaseExchange[]; language: ReplyLanguage; retry?: boolean;
 }): Promise<Attempt | undefined> {
   const { question, history, language, retry } = options;
   try {
@@ -75,8 +77,13 @@ async function askModel(key: string, evidence: Evidence[], options: {
         },
         messages: [
           { role: 'system', content: [
-            'You are Tareekh, a case-record assistant. Use the supplied passages to answer the caller in ' + (language === 'hi' ? 'plain Hindi in Devanagari.' : 'plain English.'),
-            'Understand the meaning across Hindi, Hindi in Latin script, and English. Prior turns clarify references but cannot supply facts; only passages can.',
+            'You are Tareekh, a case-record assistant. Use the supplied passages to answer the caller in ' + (
+              language === 'hi' ? 'plain Hindi in Devanagari.'
+                : language === 'kn' ? 'plain Kannada in Kannada script (ಕನ್ನಡ).'
+                : language === 'te' ? 'plain Telugu in Telugu script (తెలుగు).'
+                : 'plain English.'
+            ),
+            'Understand the meaning across Hindi, Hinglish, Kannada, Telugu, and English. Prior turns clarify references but cannot supply facts; only passages can.',
             'Answer every supported part in up to six short spoken statements, in the order asked. Each statement cites its passage ID. If a request is unsupported, omit that statement and set incomplete to true. Return empty parts only when all requests are unsupported.',
             'Set incomplete only when a specific request the caller explicitly made has no answer. Do not mark a general request for a detailed summary as incomplete because the record is brief.',
             'For a case summary, lead with material events, testimony or progress from the reviewed orders. Include registration details only if asked. Use separate statements for requested dates and document requirements.',
@@ -109,8 +116,12 @@ async function askModel(key: string, evidence: Evidence[], options: {
       const abbreviations = passage && (passage.kind === 'direction' || passage.kind === 'order_record')
         ? passage.text.match(/\b[A-Z]{2,5}\b(?![‐‑-]\d)/gu) ?? [] : [];
       const futureListing = /(?:next|upcoming)\s+(?:court\s+)?(?:hearing|date)|अगली\s+(?:तारीख|सुनवाई)/iu;
+      const scriptMismatch = language === 'hi' ? !/[\u0900-\u097f]/u.test(text)
+        : language === 'kn' ? !/[\u0C80-\u0CFF]/u.test(text)
+        : language === 'te' ? !/[\u0C00-\u0C7F]/u.test(text)
+        : /[\u0900-\u097f\u0C00-\u0CFF]/u.test(text);
       if (!passage || !text || text.length > 360 || !preservesParties(text, passage.text)
-        || (language === 'hi' ? !/[\u0900-\u097f]/u.test(text) : /[\u0900-\u097f]/u.test(text))
+        || scriptMismatch
         || [...(latinDigits(text).match(/\d+/gu) ?? [])].some((number) => !numbers.has(number))
         || (abbreviations.length && abbreviations.some((word) => !text.includes(word)))
         || (numbers.size && futureListing.test(text) && passage.kind !== 'next_date')) {
@@ -120,6 +131,8 @@ async function askModel(key: string, evidence: Evidence[], options: {
       // Quote undefined court shorthand directly so the model cannot add its own expansion.
       const spoken = !abbreviations.length ? text : language === 'hi'
         ? 'आदेश में “' + passage.text + '” लिखा है।'
+        : language === 'kn' ? 'ಆದೇಶದಲ್ಲಿ “' + passage.text + '” ಎಂದು ಬರೆಯಲಾಗಿದೆ.'
+        : language === 'te' ? 'ఆదేశంలో “' + passage.text + '” అని వ్రాయబడింది.'
         : passage.text;
       if (!parts.some((part) => part.text === spoken)) parts.push({ text: spoken, source: passage.source });
     }
@@ -130,7 +143,7 @@ async function askModel(key: string, evidence: Evidence[], options: {
 }
 
 export async function generateCaseReply(options: {
-  question: string; history: CaseExchange[]; language: 'hi' | 'en'; evidence: CasePassage[];
+  question: string; history: CaseExchange[]; language: ReplyLanguage; evidence: CasePassage[];
 }): Promise<Generated> {
   if (!options.evidence.length) return { status: 'unverified' };
   const key = process.env.GROQ_API_KEY?.trim();
