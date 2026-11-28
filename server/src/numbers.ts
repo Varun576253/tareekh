@@ -93,6 +93,8 @@ export function parseCaseChoice(text: string): number | null {
   const ignored = new Set([
     'case', 'केस', 'मुकदमा', 'maamla', 'mamla', 'मामला', 'number', 'नंबर',
     'option', 'विकल्प', 'wala', 'waala', 'वाला', 'वाली', 'choose', 'दबाइए', 'dabaiye', 'dabaaiye',
+    'is', 'this', 'my', 'the', 'please', 'open', 'select', 'pick', 'tell',
+    'इस', 'यह', 'ये', 'वह', 'वो', 'मेरा', 'मेरी', 'अपना', 'खोलो', 'खोलिए', 'चुनिए', 'बताओ', 'बताइए', 'सुनाओ', 'सुनना', 'है', 'करो',
   ]);
   const tokens = words(text).filter((word) => !ignored.has(word));
   if (tokens.length !== 1) return null;

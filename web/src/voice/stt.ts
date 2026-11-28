@@ -183,7 +183,7 @@ export function listenSarvam(events: VoiceEvents, sessionId: string): Listening 
       analyser.getByteTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, sample) => sum + (sample - 128) ** 2, 0) / samples.length);
       events.level?.(Math.min(1, rms / 24));
-      if (rms > 3.2) lastVoice = now;
+      if (rms > 1.8) lastVoice = now;
       if ((lastVoice && now - lastVoice > 850) || now - started > (lastVoice ? 14000 : 8000)) {
         silent = !lastVoice;
         recorder.stop();
@@ -196,7 +196,7 @@ export function listenSarvam(events: VoiceEvents, sessionId: string): Listening 
 
   return {
     finish() {
-      if (recorder?.state === 'recording') recorder.stop();
+      if (recorder?.state === 'recording') { silent = false; recorder.stop(); }
       else if (!recorder) { aborted = true; events.interim(''); }
     },
     abort() {

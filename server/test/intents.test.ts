@@ -93,6 +93,7 @@ describe('PIN and case-choice recognition', () => {
 
   it.each([
     ['pehla', 1], ['पहला वाला', 1], ['पहला मामला', 1], ['1 दबाइए', 1], ['doosra case', 2], ['case number one', 1],
+    ['इस नंबर 1', 1], ['मेरा केस नंबर 2 बताओ', 2],
     ['२', 2], ['तीसरा', 3], ['0', null], ['1 2', null], ['order 1', null], ['neither', null],
   ])('parses case choice %s', (input, expected) => expect(parseCaseChoice(input)).toBe(expected));
 });
