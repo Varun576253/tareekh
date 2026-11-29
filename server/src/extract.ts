@@ -84,14 +84,19 @@ function decodePdfStrings(source: string): string {
   return pieces.join(' ').replace(/\s+/gu, ' ').trim();
 }
 
+const MAX_PDF_STREAMS = 100;
+const MAX_INFLATE_BYTES = 2 * 1024 * 1024;
+
 export function extractPdfText(buffer: Buffer): string {
   const raw = buffer.toString('latin1');
   const chunks: string[] = [];
+  let streamCount = 0;
   for (const streamMatch of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    if (++streamCount > MAX_PDF_STREAMS) break;
     const start = (streamMatch.index ?? 0) + streamMatch[0].indexOf(streamMatch[1]);
     const slice = buffer.subarray(start, start + streamMatch[1].length);
     for (const candidate of [
-      () => inflateSync(slice).toString('utf8'),
+      () => inflateSync(slice, { maxOutputLength: MAX_INFLATE_BYTES }).toString('utf8'),
       () => slice.toString('utf8'),
     ]) {
       try {

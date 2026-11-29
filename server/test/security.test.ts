@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hashPhone, openDatabase, type Db } from '../src/db.js';
+import { liveDemoEnabled } from '../src/live.js';
 import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
 import { createTelephony } from '../src/telephony.js';
@@ -117,14 +118,23 @@ describe('security regression controls', () => {
     expect(throttled.status).toBe(429);
   });
 
-  it('fails closed in production when PHONE_HASH_SALT is missing', () => {
+  it('fails closed in production when PHONE_HASH_SALT is missing and disables public live stream by default', () => {
     const prevEnv = process.env.NODE_ENV;
+    const prevDemo = process.env.DEMO_RESET;
+    const prevLive = process.env.ENABLE_LIVE_DEMO;
     process.env.NODE_ENV = 'production';
+    process.env.DEMO_RESET = '1';
+    delete process.env.ENABLE_LIVE_DEMO;
     delete process.env.PHONE_HASH_SALT;
     try {
       expect(() => hashPhone('+919876543210')).toThrow(/PHONE_HASH_SALT/);
+      expect(liveDemoEnabled()).toBe(false);
+      process.env.ENABLE_LIVE_DEMO = '1';
+      expect(liveDemoEnabled()).toBe(true);
     } finally {
       process.env.NODE_ENV = prevEnv;
+      if (prevDemo === undefined) delete process.env.DEMO_RESET; else process.env.DEMO_RESET = prevDemo;
+      if (prevLive === undefined) delete process.env.ENABLE_LIVE_DEMO; else process.env.ENABLE_LIVE_DEMO = prevLive;
     }
   });
 });

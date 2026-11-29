@@ -7,6 +7,8 @@ services:
     envVars:
       - key: ADMIN_PASSWORD
         generateValue: true
+      - key: PHONE_HASH_SALT
+        generateValue: true
       - key: DEMO_RESET
         value: "1"
       - key: CLOCK

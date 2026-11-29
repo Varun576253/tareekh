@@ -24,7 +24,8 @@ const recent: LiveTurnEvent[] = [];
 const MAX_RECENT = 20;
 
 export function liveDemoEnabled() {
-  return process.env.DEMO_RESET === '1';
+  return process.env.DEMO_RESET === '1'
+    && (process.env.NODE_ENV !== 'production' || process.env.ENABLE_LIVE_DEMO === '1');
 }
 
 export function publishLiveTurn(event: LiveTurnEvent) {

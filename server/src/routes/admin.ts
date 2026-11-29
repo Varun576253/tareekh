@@ -316,15 +316,22 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     res.status(201).json({ id: Number(created.lastInsertRowid) });
   });
 
-  function hasAllowedFileSignature(base64: string): boolean {
+  function hasAllowedFileSignature(base64: string, name?: string, mimeType?: string): boolean {
+    if (!/^[A-Za-z0-9+/=\r\n]+$/.test(base64)) return false;
     const raw = Buffer.from(base64.slice(0, 64), 'base64');
     if (raw.length === 0) return false;
     const isPdf = raw.subarray(0, 5).toString('ascii') === '%PDF-';
     const isPng = raw.length >= 8 && raw[0] === 0x89 && raw[1] === 0x50 && raw[2] === 0x4e && raw[3] === 0x47;
     const isJpeg = raw.length >= 3 && raw[0] === 0xff && raw[1] === 0xd8 && raw[2] === 0xff;
     const isWebp = raw.length >= 12 && raw.subarray(0, 4).toString('ascii') === 'RIFF' && raw.subarray(8, 12).toString('ascii') === 'WEBP';
+    const lowerName = (name ?? '').toLowerCase();
+    const lowerMime = (mimeType ?? '').toLowerCase();
+    if (lowerName.endsWith('.pdf') || lowerMime === 'application/pdf') return isPdf;
+    if (lowerName.endsWith('.png') || lowerMime === 'image/png') return isPng;
+    if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg') || lowerMime === 'image/jpeg') return isJpeg;
+    if (lowerName.endsWith('.webp') || lowerMime === 'image/webp') return isWebp;
     if (isPdf || isPng || isJpeg || isWebp) return true;
-    // Allow plain UTF-8 text uploads only if there are no NUL bytes or binary executable headers
+    if (lowerMime && !lowerMime.startsWith('text/')) return false;
     const sample = Buffer.from(base64.slice(0, 512), 'base64');
     return !sample.includes(0) && sample.subarray(0, 2).toString('ascii') !== 'MZ';
   }
@@ -333,7 +340,8 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     const { name, mimeType, contentBase64 } = req.body ?? {};
     check(typeof contentBase64 === 'string' && contentBase64.length > 0 && contentBase64.length <= 5_500_000,
       'Upload a valid order file up to 4 MB.');
-    check(hasAllowedFileSignature(contentBase64), 'Upload a valid PDF, image, or plain-text order file.');
+    check(hasAllowedFileSignature(contentBase64, typeof name === 'string' ? name : undefined, typeof mimeType === 'string' ? mimeType : undefined),
+      'Upload a valid PDF, image, or plain-text order file.');
     const outcome = await extractOrderUpload({
       name: typeof name === 'string' ? name : undefined,
       mimeType: typeof mimeType === 'string' ? mimeType : undefined,
