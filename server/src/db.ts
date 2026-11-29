@@ -160,7 +160,9 @@ export function normalizePhone(phone: string): string | null {
 export function hashPhone(phone: string): string | null {
   const normalized = normalizePhone(phone);
   if (!normalized) return null;
-  const secret = process.env.PHONE_HASH_SALT || 'tareekh-synthetic-phone-salt';
+  const secret = process.env.PHONE_HASH_SALT?.trim()
+    || (process.env.NODE_ENV === 'production' ? '' : 'tareekh-synthetic-phone-salt');
+  if (!secret) throw new Error('PHONE_HASH_SALT must be set in production.');
   return createHmac('sha256', secret).update(normalized).digest('hex');
 }
 

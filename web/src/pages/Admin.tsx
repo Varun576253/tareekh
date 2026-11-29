@@ -40,6 +40,7 @@ export function Admin({ status }: { status: Status | null }) {
   const mutationVersion = useRef(0);
 
   function logout() {
+    if (token) void api('/admin/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => undefined);
     setToken('');
     setData(null);
     setSection('overview');
