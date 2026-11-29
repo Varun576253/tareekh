@@ -37,6 +37,8 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [incoming, setIncoming] = useState(false);
   const [canRepeat, setCanRepeat] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const demoAbort = useRef(false);
   const liveEvents = useLiveTurns(status?.liveCalls === true);
   const phoneTurnCount = liveEvents.filter((event) => event.channel === 'phone').length;
   const current = useRef<CallReply | null>(null);
@@ -300,6 +302,33 @@ export function CallSimulator({ language, status }: { language: Language; status
     window.sessionStorage.setItem('tareekh-slow', next ? '1' : '0');
   }
 
+  async function runGuidedDemo() {
+    if (demoRunning || awaitingServer.current) return;
+    demoAbort.current = false;
+    setDemoRunning(true);
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      await start(false, false);
+      voiceRequested.current = false;
+      clearCapture();
+      const steps: Array<[InputKind, string]> = [
+        ['key', '1234'],
+        ['key', '1'],
+        ['text', language === 'en' ? 'When is the next hearing date?' : 'अगली तारीख़ कब है?'],
+        ['text', language === 'en' ? 'What documents are needed?' : 'क्या लाना है?'],
+      ];
+      for (const [kind, val] of steps) {
+        await wait(1400);
+        if (demoAbort.current) break;
+        voiceRequested.current = false;
+        clearCapture();
+        await send(kind, val);
+      }
+    } finally {
+      setDemoRunning(false);
+    }
+  }
+
   function typeEntry(value: string) {
     if (capture.current || playback.current) {
       voiceRequested.current = false;
@@ -319,6 +348,9 @@ export function CallSimulator({ language, status }: { language: Language; status
         </div>
         <div className="demo-controls">
           <div className="demo-pin"><Icon name="lock" size={15} /><span>{t.demoPin}</span><code>1234</code></div>
+          <button type="button" className="button light-button" data-testid="guided-demo" disabled={pending || demoRunning} onClick={() => void runGuidedDemo()}>
+            <Icon name="waveform" size={15} />{demoRunning ? t.demoRunning : t.guidedDemo}
+          </button>
           <details className="demo-scenarios" ref={scenariosRef}>
             <summary>{t.scenarios}<Icon name="chevron" size={14} /></summary>
             <dl>
@@ -353,7 +385,7 @@ export function CallSimulator({ language, status }: { language: Language; status
         <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}
           listening={listening} micLevel={micLevel} speaking={speaking} muted={muted} slow={slow}
           onMic={pressMic} onMissedCall={() => void start(false, true)} onMute={toggleMute} onToggleSlow={toggleSlow}
-          onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => void send('end')}
+          onToggleKeypad={() => setKeypad(!keypad)} onKey={pressKey} onEnd={() => { demoAbort.current = true; void send('end'); }}
           microphoneLanguage={call?.stage === 'questions' && voiceSupported(false) ? (
             <label className="mic-language">
               {language === 'hi' ? 'बोलने की भाषा' : 'Microphone language'}

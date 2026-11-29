@@ -588,6 +588,44 @@ export function createCallService(db: Db) {
     return logged(session, 'callback', reply(session, callbackPrompt, { answered: true, event: 'callback' }));
   }
 
+  function callbackStatusTurn(session: Session) {
+    const callerId = session.callerId !== undefined
+      && db.prepare('SELECT 1 FROM callers WHERE id = ? AND pin_hash = ?')
+        .get(session.callerId, session.callerPinHash ?? '') ? session.callerId : null;
+    if (callerId === null) return callback(session);
+    const caseId = links(callerId).find((link) => link.caseId === session.link?.caseId)?.caseId ?? null;
+    const latest = db.prepare(`
+      SELECT status, reason FROM callbacks
+      WHERE caller_id = ? AND (case_id IS ? OR ? IS NULL)
+      ORDER BY id DESC LIMIT 1
+    `).get(callerId, caseId, caseId) as { status: string; reason: string } | undefined;
+    if (!latest) {
+      return logged(session, 'callback', reply(session, {
+        english: 'No callback request is on file yet. Press zero or say callback to request volunteer help.',
+        kannada: 'ಇನ್ನೂ ಯಾವುದೇ ಕಾಲ್‌ಬ್ಯಾಕ್ ವಿನಂತಿ ದಾಖಲಾಗಿಲ್ಲ. ಸಹಾಯಕ್ಕಾಗಿ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+        telugu: 'ఇంకా ఎలాంటి కాల్‌బ్యాక్ అభ్యర్థన నమోదు కాలేదు. సహాయం కోసం సున్నా నొక్కండి.',
+        text: 'अभी कोई कॉलबैक अनुरोध दर्ज नहीं है। स्वयंसेवक से मदद के लिए शून्य दबाइए या कॉलबैक बोलिए।',
+        gloss: 'Abhi koi callback anurodh darj nahi hai. Madad ke liye zero dabaaiye ya callback boliye.',
+      }, { answered: true }));
+    }
+    if (latest.status === 'open') {
+      return logged(session, 'callback', reply(session, {
+        english: 'Your callback request is already on file and pending. A volunteer will contact you soon.',
+        kannada: 'ನಿಮ್ಮ ಕಾಲ್‌ಬ್ಯಾಕ್ ವಿನಂತಿ ಈಗಾಗಲೇ ದಾಖಲಾಗಿದೆ ಮತ್ತು ಬಾಕಿ ಇದೆ. ಸ್ವಯಂಸೇವಕರು ಶೀಘ್ರದಲ್ಲೇ ಸಂಪರ್ಕಿಸುತ್ತಾರೆ.',
+        telugu: 'మీ కాల్‌బ್ಯಾక్ అభ్యర్థన ఇప్పటికే నమోదైంది. వాలంటీర్ త్వరలో మిమ్మల్ని సంప్రదిస్తారు.',
+        text: 'आपका कॉलबैक अनुरोध पहले से दर्ज है और अभी लंबित है। स्वयंसेवक जल्द आपसे संपर्क करेंगे।',
+        gloss: 'Aapka callback anurodh pehle se darj hai aur abhi lambit hai. Swayamsevak jald sampark karenge.',
+      }, { answered: true }));
+    }
+    return logged(session, 'callback', reply(session, {
+      english: 'Your previous callback request is marked completed. Press zero if you need a new callback.',
+      kannada: 'ನಿಮ್ಮ ಹಿಂದಿನ ಕಾಲ್‌ಬ್ಯಾಕ್ ವಿನಂತಿ ಪೂರ್ಣಗೊಂಡಿದೆ. ಹೊಸ ವಿನಂತಿಗಾಗಿ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+      telugu: 'మీ మునుపటి కాల్‌బ್ಯಾక్ అభ్యర్థన పూర్తయింది. కొత్త అభ్యర్థన కోసం సున్నా నొక్కండి.',
+      text: 'आपका पिछला कॉलबैक अनुरोध पूरा हो चुका है। नया अनुरोध दर्ज करने के लिए शून्य दबाइए।',
+      gloss: 'Aapka pichhla callback anurodh poora ho chuka hai. Naya anurodh darj karne ke liye zero dabaaiye.',
+    }, { answered: true }));
+  }
+
   function choose(session: Session, link: Link) {
     session.link = link;
     session.stage = 'questions';
@@ -1083,6 +1121,10 @@ export function createCallService(db: Db) {
     const confirmedIntent = confirmation?.type === 'intent' && (agreed || intent === confirmation.intent);
     if (confirmation && (denied || (uncertain && !confirmedCase && !confirmedIntent))) return askAgain(session);
 
+    if (session.stage === 'questions' && (kind === 'speech' || kind === 'text')
+      && /(?:callback\s*status|कॉलबैक.*(?:स्थिति|स्टेटस|कब|हुआ|मिला)|meri\s*madad.*kya\s*hua|did.*callback|status.*callback)/iu.test(resolvedValue)) {
+      return callbackStatusTurn(session);
+    }
     const needsActionConfirm = kind === 'speech' && confidence !== undefined && confidence > 0 && confidence < 0.75;
     if (needsActionConfirm && (intent === 'callback' || intent === 'confirm_date')) {
       session.pendingAction = intent;

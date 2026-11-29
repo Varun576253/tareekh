@@ -181,6 +181,25 @@ function runBuiltInSuite() {
   ];
   const chatterHits = chatterCases.filter((c) => detectIntent(c.text) === c.expected).length;
 
+  // Garbled / phonetic-ASR variants common in noisy village recordings
+  const garbledCases = [
+    { text: 'agali tarikh kab he', expected: 'next_date' },
+    { text: 'kagaj kya lana hai', expected: 'documents' },
+    { text: 'jaj sahab ne kya bola pichli baar', expected: 'last_order' },
+    { text: 'kya mujhe khud hajir hona padega', expected: 'attendance' },
+    { text: 'swayamsevak se baat karwao', expected: 'callback' },
+    { text: 'kaun si kachahari mein case hai', expected: 'court_info' },
+    { text: 'sab kuchh bataiye case ke baare mein', expected: 'summary' },
+    { text: 'ek baar phir se bolna', expected: 'repeat' },
+  ];
+  const garbledMisses: string[] = [];
+  let garbledHits = 0;
+  for (const g of garbledCases) {
+    const pred = detectIntent(g.text);
+    if (pred === g.expected) garbledHits += 1;
+    else garbledMisses.push(`"${g.text}" expected ${g.expected}, got ${pred}`);
+  }
+
   const pinLeakCases = ['मेरा पिन 4567 है', 'PIN 1234', 'code 9876 hai'];
   const pinMaskHits = pinLeakCases.filter((t) => !/\d{4}/.test(maskSensitiveNumbers(t))).length;
 
@@ -196,6 +215,7 @@ function runBuiltInSuite() {
     '',
     `- **Overall Intent Accuracy:** **${score(totalHits, utterances.length)}%** (${totalHits}/${utterances.length} utterances across Hindi, Awadhi, Bhojpuri, Hinglish, and English)`,
     `- **Adversarial Ambient Chatter Accuracy:** **${score(chatterHits, chatterCases.length)}%** (${chatterHits}/${chatterCases.length})`,
+    `- **Garbled / Phonetic ASR Accuracy:** **${score(garbledHits, garbledCases.length)}%** (${garbledHits}/${garbledCases.length})${garbledMisses.length ? ` (misses: ${garbledMisses.join('; ')})` : ''}`,
     `- **PIN Redaction Safety:** **${score(pinMaskHits, pinLeakCases.length)}%** (${pinMaskHits}/${pinLeakCases.length} masked before logging/handoff)`,
     '',
     '| Intent | Total | Correct | Accuracy |',
@@ -217,6 +237,7 @@ function runBuiltInSuite() {
     intentAccuracyPercent: score(totalHits, utterances.length),
     utterances: utterances.length,
     chatterAccuracyPercent: score(chatterHits, chatterCases.length),
+    garbledAsrAccuracyPercent: score(garbledHits, garbledCases.length),
     pinMaskingPercent: score(pinMaskHits, pinLeakCases.length),
     orders: orderReport,
     reportPath: 'docs/EVAL.md',

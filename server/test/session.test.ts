@@ -276,4 +276,18 @@ describe('call turns', () => {
     expect(confirmed.event).toBe('callback');
     expect((db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n).toBe(before + 1);
   });
+
+  it('reports existing callback status without creating duplicate requests', () => {
+    const { sessionId } = calls.start('status-cb-line', false);
+    calls.input('status-cb-line', sessionId, 'text', '1234');
+    calls.input('status-cb-line', sessionId, 'key', '1');
+    calls.input('status-cb-line', sessionId, 'key', '0');
+    const countAfterBook = (db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n;
+
+    const statusTurn = calls.input('status-cb-line', sessionId, 'text', 'मेरा कॉलबैक कब आएगा');
+    expect(statusTurn.answered).toBe(true);
+    expect(statusTurn.event).toBeUndefined();
+    expect(statusTurn.text).toContain('लंबित');
+    expect((db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n).toBe(countAfterBook);
+  });
 });
