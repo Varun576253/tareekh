@@ -1,25 +1,34 @@
 # Tareekh
 
-Tareekh is a Hindi and Awadhi phone-service prototype for civil litigants in Sitapur, answering next hearing dates, last orders, required papers, and personal-appearance directions from volunteer-reviewed records. When a record is missing, expired, or contradictory, the call offers a volunteer callback.
+**Voice-first court date & order helpline for civil litigants in Sitapur (Hindi, Awadhi, Hinglish, and English).**
+
+Tareekh answers next hearing dates, last court orders, required documents, and personal-appearance directions strictly from volunteer-reviewed SQLite records. When a record is missing, expired, or contradictory, Tareekh never guesses — it offers a volunteer callback with privacy-safe handoff context.
 
 ![Call simulator showing the court-diary date card and verified source](deck/assets/call-simulator.png)
 
-## Run and rehearse
+---
+
+## Quick Start & Rehearsal
 
 ```bash
 docker compose up --build
 ```
 
-Open [the call simulator](http://localhost:8080) or [the volunteer desk](http://localhost:8080/admin) (demo password: `tareekh-demo`). For a local run on Node.js 22+: `npm ci && npm run build && npm start`. Set `CLOCK=demo` to rehearse with the November 2026 test clock.
+Open **[Call Simulator](http://localhost:8080)** or **[Volunteer Desk](http://localhost:8080/admin)** (demo password: `tareekh-demo`).  
+For a local run on Node.js 22+: `npm ci && npm run build && npm start` (set `CLOCK=demo` to use the November 2026 test clock).
 
-1. Start a call (or click **डेमो कॉल चलाएँ** / **Watch demo call** for a 1-tap guided walkthrough, or **मिस्ड कॉल टेस्ट करें**), say **“एक दो तीन चार”** (or dial `1234`), and pick **“पहला”** (`OS 214/2019`).
-2. Ask **“अगली तारीख़ कब है?”** (or Awadhi **“हमका कब जाय का है?”**) and **“क्या लाना है?”**. Tareekh reports **Friday, 4 December 2026** on the court-diary card and **a certified copy of the khatauni** for the plaintiff, with the supporting order underlined.
-3. Open `/admin` with `tareekh-demo`, correct **OS 370/2021** from 6 Dec to 4 Dec, and advance the test clock to **3 Dec 2026, 6:00 pm IST**. Return to the simulator, answer the incoming reminder, and enter **5678** to hear the corrected date.
-4. Start a new call with **6789**, ask for the next date, then say **“किसी से बात करनी है”** (or press `0`). The stale record triggers a volunteer callback request in the desk.
+### 1-Tap or Manual Walkthrough
+1. **Instant demo:** Click **डेमो कॉल चलाएँ** / **Watch demo call** in the simulator to auto-play a 4-turn call (`1234` → `OS 214/2019` → next date → documents).
+2. **Manual call:** Start a call (or click **मिस्ड कॉल टेस्ट करें**), say **“एक दो तीन चार”** (or dial `1234`), and pick **“पहला”** (`OS 214/2019`).
+3. **Ask in Hindi, Awadhi, or English:** Ask **“अगली तारीख़ कब है?”** (or Awadhi **“हमका कब जाय का है?”**) and **“क्या लाना है?”**. Tareekh reports **Friday, 4 December 2026** and **a certified copy of the khatauni** for the plaintiff, with the supporting order underlined.
+4. **Volunteer desk & reminders:** Open `/admin` with `tareekh-demo`, correct **OS 370/2021** from 6 Dec to 4 Dec, advance the test clock to **3 Dec 2026, 6:00 pm IST**, return to the simulator, answer the incoming reminder, and enter **5678** to hear the corrected date.
+5. **Volunteer callback handoff:** Call with **6789**, ask for the next date, then say **“किसी से बात करनी है”** (or press `0`). Open `/admin` to view the callback queue with redacted conversation context or export open callbacks as CSV.
 
-The call defaults to Hindi (replying in Devanagari Awadhi when addressed in Awadhi) and switches to English or Hindi anytime when the caller says `"English"` or `"Hindi"`. The language layer was tested with Kannada and Telugu, so other states can be added (`REPLY_LANGUAGES=hi,en` by default).
+> Calls default to Hindi (replying in Devanagari Awadhi when addressed in Awadhi) and switch anytime when the caller says `"English"` or `"Hindi"` (`REPLY_LANGUAGES=hi,en` by default; tested with Kannada and Telugu).
 
-## Demo PINs and keypad
+---
+
+## Demo PINs & Keypad
 
 | PIN | Scenario | PIN | Scenario |
 | --- | --- | --- | --- |
@@ -30,29 +39,51 @@ The call defaults to Hindi (replying in Devanagari Awadhi when addressed in Awad
 | `5678` | Gulab, corrected date and reminders | `1122` | Family helper, next date only |
 | `2233` | Reminder permission withdrawn | | |
 
-Keypad during questions: `1` next date · `2` last order · `3` documents · `4` attendance · `5` full brief · `8` 15100 legal aid · `9` repeat · `0` callback · `#` hang up.
+**Keypad during questions:** `1` next date · `2` last order · `3` documents · `4` attendance · `5` full brief · `7` confirm date · `8` 15100 legal aid · `9` repeat · `0` callback · `#` hang up.
 
-## Providers and proof
-
-| Component | Provider | Notes |
-| --- | --- | --- |
-| Case-record Q&A & intent classification | Groq (`GROQ_API_KEY`) | Searches approved records/orders with passage-ID grounding; synthetic data only in demo |
-| Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
-| Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
-
-- **Automated tests**: `npm test` — **303 Vitest tests** across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, volunteer handoff context, and signed Twilio webhooks.
-- **Browser E2E check**: `npm run test:e2e` — headless Playwright (`scripts/browser_check.mjs`) verifying a full simulator call (`1234` → `OS 214/2019` → next date) and `/admin` login with zero page errors.
-- **Evaluations & docs**: [Automated evaluation report](docs/EVAL.md) (`npm run evaluate` — 100% intent accuracy across 152 utterances, 100% ambient-chatter robustness, 100% garbled-ASR accuracy, 100% PIN redaction), [grounding evaluation](docs/eval-results.md) (0 critical errors across 30 pairs), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
-- **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
+---
 
 ## Architecture & Voice-First Safeguards
 
-1. **Deterministic State Machine + Grounded Q&A (`server/src/session.ts`, `server/src/answers.ts`)**: All PIN authentication, case selection, and record answers are verified against volunteer-reviewed SQLite records (`cases`, `orders`, `reminders`, `callbacks`). When Groq LLM Q&A is enabled, responses are strictly grounded to passage IDs and re-verified against live evidence snapshots before speaking.
-2. **Read-back Confirmation Gate**: Medium/low-confidence spoken requests for state-changing actions (`callback`, `confirm_date`) are staged and read back aloud for explicit confirmation (*"हाँ / नहीं"*) before committing, preventing accidental bookings from courtroom background chatter.
-3. **Ambient Chatter Stripping & Live Mic Noise Guard (`server/src/numbers.ts`, `web/src/pages/CallSimulator.tsx`)**: Conversational lead-ins (*"अरे भाई एक मिनट रुकना, हाँ..."*) are stripped on fallback intent/case-choice parsing, while the simulator displays a live **Quiet / Clear / Noisy** mic quality indicator and warns callers when background noise is sustained.
-4. **Privacy-Safe Volunteer Handoff, Callback Status & Two-Way Monitor (`server/src/db.ts`, `web/src/pages/AdminActivity.tsx`, `web/src/components/LiveCallPanel.tsx`)**: Callbacks store up to 6 recent caller/AI turns (`context_json`) with PINs/OTPs/codes redacted (`maskSensitiveNumbers`), and callers asking *"मेरा कॉलबैक कब आएगा?"* hear their live `open`/`done` callback status without creating duplicate requests.
-5. **Accessible Outputs & 1-Tap Demo (`web/src/components/SourcePanel.tsx`, `web/src/pages/AdminRecords.tsx`, `web/src/pages/CallSimulator.tsx`)**: Callers can print a clean **Take-Home Hearing Slip** (`@media print` hides simulator chrome), volunteers can dictate court order updates directly into `/admin`, and judges can replay a 4-turn call in one click.
+### Caller Experience & Grounded AI
+- **Deterministic State Machine + Grounded Q&A (`server/src/session.ts`, `server/src/answers.ts`, `server/src/groq.ts`)**: PIN authentication, case selection, and answers are verified against volunteer-reviewed SQLite records. Groq LLM Q&A is strictly passage-ID grounded, defends against prompt injection embedded in orders, and re-verifies the live `caseEvidence` snapshot before speaking.
+- **Read-Back Confirmation Gate**: Medium/low-confidence spoken triggers (`0 < confidence < 0.75`) for `callback` or `confirm_date` are staged and read back aloud for explicit `"हाँ / नहीं"` confirmation before writing to the database.
+- **Ambient Chatter Stripping & Live Mic Noise Guard (`server/src/numbers.ts`, `web/src/pages/CallSimulator.tsx`)**: Removes conversational lead-ins (*"अरे भाई एक मिनट रुकना, हाँ..."*) on fallback intent/case-choice parsing, displays a live **Quiet / Clear / Noisy** mic quality indicator, and warns callers when background noise is sustained.
+- **Callback Status Check & Network Retry**: Callers asking *"मेरा कॉलबैक कब आएगा?"* hear their live `open`/`done` callback status without creating duplicates; transient network errors preserve a **Retry last turn** button for flaky 2G/3G connections.
+- **Printable Take-Home Hearing Slip (`web/src/components/SourcePanel.tsx`)**: Callers can print a clean hearing slip (`@media print` hides simulator chrome).
 
-## Limits
+### Volunteer Desk (`/admin`)
+- **Privacy-Safe Callback Handoff & CSV Export (`web/src/pages/AdminActivity.tsx`, `server/src/db.ts`)**: Callbacks store up to 6 recent caller/AI turns (`context_json`) with PINs/OTPs/codes redacted (`maskSensitiveNumbers`), and volunteers can download open callbacks as `tareekh-callbacks.csv` for offline follow-up.
+- **Voice-Dictated Order Entry & Two-Way Live Monitor (`web/src/pages/AdminRecords.tsx`, `web/src/components/LiveCallPanel.tsx`)**: Volunteers can dictate court order updates via browser speech recognition and monitor both caller and AI turns.
 
-Tareekh uses synthetic case records, a manually advanced test clock, a single demo volunteer password, and simulated reminder/callback delivery when telephony credentials are absent. A real pilot requires a legal-aid partner, per-case access controls, encrypted consented contact storage, and India-hosted or record-only inference for sensitive filings.
+---
+
+## Security & Production Hardening
+
+- **Fail-Closed Secrets (`server/src/index.ts`, `server/src/db.ts`, `render.yaml`)**: Startup in `NODE_ENV=production` fails if `ADMIN_PASSWORD` or `PHONE_HASH_SALT` is missing or left at demo defaults.
+- **Authentication, Lockouts & Revocation (`server/src/routes/admin.ts`, `server/src/session.ts`)**: Caller PINs use `scryptSync` + per-caller random salts + `timingSafeEqual` with 3-strike lockouts. Admin login enforces 8-attempt rate limiting (`429`), IP-bound `randomUUID()` bearer tokens with 2-hour expiry, and server-side revocation via `POST /api/admin/logout`.
+- **Network, Headers & Live Stream (`server/src/index.ts`, `server/src/live.ts`)**: Configures `trust proxy = 1` for Render/reverse proxies, `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, and `32kb` JSON body limits (`5mb` on `/extract-order-file`). `/api/live` is disabled (`404`) in `NODE_ENV=production` unless `ENABLE_LIVE_DEMO=1`.
+- **Upload & PDF Decompression Bounds (`server/src/routes/admin.ts`, `server/src/extract.ts`)**: `POST /api/admin/extract-order-file` validates base64 syntax, matches declared MIME/extensions against actual magic bytes (`%PDF-`, PNG, JPEG, WebP, or clean UTF-8 text), and bounds `inflateSync` (`2 MB` max output, `100` streams max).
+- **Telephony & Audit Integrity (`server/src/telephony.ts`, `server/src/db.ts`)**: Validates Twilio request signatures, deduplicates replayed webhooks, and records order reviews in a hash-chained `review_audit` table.
+
+---
+
+## Providers & Verification
+
+| Component | Provider | Notes |
+| --- | --- | --- |
+| Case-record Q&A & intent classification | Groq (`GROQ_API_KEY`) | Grounded to approved passages; synthetic data only in demo |
+| Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
+| Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
+
+- **Automated tests (`npm test`)**: **307 Vitest tests** across 10 test files (intents, grounding, spoken Hindi/Awadhi, UP order extraction, session flow, volunteer handoff context, Twilio webhooks, and security regression controls in `server/test/security.test.ts`).
+- **Browser E2E check (`npm run test:e2e`)**: Headless Playwright (`scripts/browser_check.mjs`) verifying a full simulator call (`1234` → `OS 214/2019` → next date) and `/admin` login with zero page errors.
+- **Automated evaluation (`npm run evaluate`)**: Generates [docs/EVAL.md](docs/EVAL.md) — **100%** intent accuracy across 152 utterances, **100%** ambient-chatter robustness, **100%** garbled-ASR accuracy, **100%** PIN redaction, and **100%** hearing-date extraction precision/recall.
+- **CI & Additional Docs**: [CI workflow](.github/workflows/ci.yml), [grounding evaluation](docs/eval-results.md), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
+- **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
+
+---
+
+## Scope & Pilot Roadmap
+
+Tareekh intentionally uses **synthetic case records**, a manually advanced test clock (`CLOCK=demo`), and a single demo volunteer password so judges can evaluate every flow in one click without exposing real litigant PII. Moving to a real legal-aid pilot requires an authorized DLSA/NGO partner API, per-volunteer RBAC with MFA and shift expiry, encrypted consented contact storage, isolated AV upload scanning, and India-hosted inference.
