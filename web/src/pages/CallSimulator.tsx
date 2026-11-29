@@ -38,6 +38,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const [canRepeat, setCanRepeat] = useState(false);
   const [liveMode, setLiveMode] = useState(false);
   const [demoRunning, setDemoRunning] = useState(false);
+  const [lastFailedTurn, setLastFailedTurn] = useState<{ kind: InputKind; value?: string; confidence?: number; alternatives?: string[] } | null>(null);
   const demoAbort = useRef(false);
   const liveEvents = useLiveTurns(status?.liveCalls === true);
   const phoneTurnCount = liveEvents.filter((event) => event.channel === 'phone').length;
@@ -203,6 +204,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     setKeypadPin('');
     setTurns([]);
     setNotice('');
+    setLastFailedTurn(null);
     setPending(true);
     setCanRepeat(false);
     silenceCount.current = 0;
@@ -232,6 +234,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     if (kind !== 'silence') silenceCount.current = 0;
     if (kind === 'text' || kind === 'key' || kind === 'end') voiceRequested.current = false;
     setNotice('');
+    setLastFailedTurn(null);
     setPending(true);
     const keypadIntent: Record<string, string> = { '1': 'next_date', '2': 'last_order', '3': 'documents', '4': 'attendance', '5': 'summary', '7': 'confirm_date', '8': 'legal_aid', '9': 'repeat', '0': 'callback' };
     const text = previous.stage === 'pin' ? t.privateEntered : kind === 'key' && previous.stage === 'questions' && value && keypadIntent[value]
@@ -253,6 +256,9 @@ export function CallSimulator({ language, status }: { language: Language; status
         setCall(null);
         setTurns([]);
         setCanRepeat(false);
+        setLastFailedTurn(null);
+      } else {
+        setLastFailedTurn({ kind, value, confidence, alternatives });
       }
       setNotice(t.error);
     } finally {
@@ -374,7 +380,18 @@ export function CallSimulator({ language, status }: { language: Language; status
         <span><Icon name="phone" size={19} /><strong>{t.incoming}</strong></span>
         <button className="button primary-button" disabled={pending} type="button" data-testid="answer-reminder" onClick={() => void start(true)}>{t.answerCall}</button>
       </div>}
-      {notice && <div className="notice" role="status"><Icon name="info" size={18} />{notice}</div>}
+      {notice && (
+        <div className="notice" role="status">
+          <Icon name="info" size={18} />
+          <span>{notice}</span>
+          {lastFailedTurn && (
+            <button type="button" className="button light-button" data-testid="retry-turn" disabled={pending}
+              onClick={() => void send(lastFailedTurn.kind, lastFailedTurn.value, lastFailedTurn.confidence, lastFailedTurn.alternatives)}>
+              {t.retryTurn}
+            </button>
+          )}
+        </div>
+      )}
       {listening && (
         <div className={`mic-quality-pill ${micLevel >= 0.85 ? 'is-noisy' : micLevel >= 0.12 ? 'is-clear' : 'is-quiet'}`} aria-live="polite">
           <span>{micLevel >= 0.85 ? t.micNoisy : micLevel >= 0.12 ? t.micClear : t.micQuiet}</span>

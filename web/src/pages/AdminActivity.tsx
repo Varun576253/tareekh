@@ -153,6 +153,32 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
 export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
   const lang = useContext(AdminLanguage);
+
+  function exportCallbacksCsv() {
+    const openRows = data.callbacks.filter((row) => row.status === 'open');
+    const rows = openRows.length ? openRows : data.callbacks;
+    const csvCell = (val: string) => `"${val.replace(/"/g, '""')}"`;
+    const header = ['Caller', 'Case', 'Reason', 'Status', 'Last Requested (IST)', 'Context'];
+    const lines = [
+      header.map(csvCell).join(','),
+      ...rows.map((row) => [
+        row.callerName || 'Unidentified caller',
+        row.caseNo || '-',
+        row.reason,
+        row.status,
+        row.lastRequestedAt,
+        (row.context ?? []).map((turn) => `${turn.role}: ${turn.text}`).join(' | '),
+      ].map(csvCell).join(',')),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'tareekh-callbacks.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="card admin-card" aria-labelledby="callbacks-heading">
       <div className="admin-card-heading">
@@ -160,6 +186,11 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
           <h2 id="callbacks-heading">{t('Volunteer callback queue')}</h2>
           <p>{t('Follow up when a caller asks for help or needs to verify a record.')}</p>
         </div>
+        {data.callbacks.length > 0 && (
+          <button type="button" className="button light-button" data-testid="export-callbacks-csv" onClick={exportCallbacksCsv}>
+            {t('Export open CSV')}
+          </button>
+        )}
       </div>
       {data.callbacks.length ? (
         <div className="table-scroll">
