@@ -45,6 +45,7 @@ export function CallSimulator({ language, status }: { language: Language; status
   const voiceRequested = useRef(false);
   const awaitingServer = useRef(false);
   const silenceCount = useRef(0);
+  const noiseHits = useRef(0);
   const scenariosRef = useRef<HTMLDetailsElement>(null);
   const sarvam = status?.sarvam.status === 'configured';
   const serverStt = status?.stt?.status === 'configured' || sarvam;
@@ -100,6 +101,7 @@ export function CallSimulator({ language, status }: { language: Language; status
     const useSarvam = !browserOnly && !browserInput && serverStt && reply.stage === 'questions' && !!navigator.mediaDevices?.getUserMedia && !!window.MediaRecorder;
     if (!voiceSupported(Boolean(useSarvam))) { if (force) setNotice(t.useInput); return; }
     setNotice('');
+    noiseHits.current = 0;
     setListening(true);
     const events = {
       interim(text: string) {
@@ -108,6 +110,12 @@ export function CallSimulator({ language, status }: { language: Language; status
       },
       level(value: number) {
         setMicLevel(value);
+        if (value >= 0.85) {
+          noiseHits.current += 1;
+          if (noiseHits.current === 4) setNotice(t.noisyMic);
+        } else {
+          noiseHits.current = 0;
+        }
       },
       result(text: string, confidence?: number, alternatives?: string[]) {
         capture.current = null;
@@ -335,6 +343,11 @@ export function CallSimulator({ language, status }: { language: Language; status
         <button className="button primary-button" disabled={pending} type="button" data-testid="answer-reminder" onClick={() => void start(true)}>{t.answerCall}</button>
       </div>}
       {notice && <div className="notice" role="status"><Icon name="info" size={18} />{notice}</div>}
+      {listening && (
+        <div className={`mic-quality-pill ${micLevel >= 0.85 ? 'is-noisy' : micLevel >= 0.12 ? 'is-clear' : 'is-quiet'}`} aria-live="polite">
+          <span>{micLevel >= 0.85 ? t.micNoisy : micLevel >= 0.12 ? t.micClear : t.micQuiet}</span>
+        </div>
+      )}
 
       <div className="simulator-grid">
         <Phone labels={t} stage={call?.stage} working={pending} supported={micReady} keypad={keypad} keypadCount={keypadPin.length}

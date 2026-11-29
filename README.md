@@ -40,9 +40,17 @@ Keypad during questions: `1` next date · `2` last order · `3` documents · `4`
 | Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
 | Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
 
-- **Automated tests**: `npm test` — 291 tests across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, and signed Twilio webhooks.
-- **Evaluations & docs**: [Grounding evaluation](docs/eval-results.md) (0 critical errors across 30 pairs), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
+- **Automated tests**: `npm test` — 302 Vitest tests across intents (`utterances.json`), grounding, spoken Hindi/Awadhi, UP order extraction, session flow, volunteer handoff context, and signed Twilio webhooks.
+- **Evaluations & docs**: [Automated evaluation report](docs/EVAL.md) (`npm run evaluate` — 100% intent accuracy across 152 utterances, 100% ambient-chatter robustness, 100% PIN redaction), [grounding evaluation](docs/eval-results.md) (0 critical errors across 30 pairs), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
 - **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
+
+## Architecture & Voice-First Safeguards
+
+1. **Deterministic State Machine + Grounded Q&A (`server/src/session.ts`, `server/src/answers.ts`)**: All PIN authentication, case selection, and record answers are verified against volunteer-reviewed SQLite records (`cases`, `orders`, `reminders`, `callbacks`). When Groq LLM Q&A is enabled, responses are strictly grounded to passage IDs and re-verified against live evidence snapshots before speaking.
+2. **Read-back Confirmation Gate**: Medium/low-confidence spoken requests for state-changing actions (`callback`, `confirm_date`) are staged and read back aloud for explicit confirmation (*"हाँ / नहीं"*) before committing, preventing accidental bookings from courtroom background chatter.
+3. **Ambient Chatter Stripping & Live Mic Noise Guard (`server/src/numbers.ts`, `web/src/pages/CallSimulator.tsx`)**: Conversational lead-ins (*"अरे भाई एक मिनट रुकना, हाँ..."*) are stripped on fallback intent/case-choice parsing, while the simulator displays a live **Quiet / Clear / Noisy** mic quality indicator and warns callers when background noise is sustained.
+4. **Privacy-Safe Volunteer Handoff & Two-Way Monitor (`server/src/db.ts`, `web/src/pages/AdminActivity.tsx`, `web/src/components/LiveCallPanel.tsx`)**: Callbacks store up to 6 recent caller/AI turns (`context_json`) with PINs/OTPs/codes redacted (`maskSensitiveNumbers`) so volunteers know what the caller asked before dialing back.
+5. **Accessible Outputs (`web/src/components/SourcePanel.tsx`, `web/src/pages/AdminRecords.tsx`)**: Callers can print a clean **Take-Home Hearing Slip** (`@media print` hides simulator chrome), and volunteers can dictate court order updates directly into `/admin` using browser speech recognition.
 
 ## Limits
 

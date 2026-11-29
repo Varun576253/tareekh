@@ -43,6 +43,7 @@ interface Session {
   silences: number;
   touched: number;
   confirmation?: Confirmation;
+  pendingAction?: 'callback' | 'confirm_date';
   callerId?: number;
   callerPinHash?: string;
   link?: Link;
@@ -1055,11 +1056,54 @@ export function createCallService(db: Db) {
 
     const confirmation = session.confirmation;
     session.confirmation = undefined;
-    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही)[.!?।]*$/i.test(resolvedValue.trim());
-    const denied = /^(?:no|nahi|nahin|नहीं|नही)[.!?।]*$/i.test(resolvedValue.trim());
+    const pendingAction = session.pendingAction;
+    session.pendingAction = undefined;
+    const agreed = /^(?:yes|haan|han|ha|ह[ाँां]+|जी\s*हाँ|हाँ\s*जी|sahi|सही|ok|theek\s*hai|ठीक\s*है)[.!?।]*$/i.test(resolvedValue.trim());
+    const denied = /^(?:no|nahi|nahin|नहीं|नही|ruko|रुको|cancel|रद्द|mat\s*karo|मत\s*करो)[.!?।]*$/i.test(resolvedValue.trim());
+    if (pendingAction) {
+      if (denied) {
+        session.unheard = 0;
+        session.clarified = false;
+        const menuPrompt = session.phone ? prompts.phoneMenu : prompts.menu;
+        return reply(session, {
+          english: `Okay, cancelled. ${menuPrompt.english}`,
+          kannada: `ಸರಿ, ರದ್ದು ಮಾಡಲಾಗಿದೆ. ${menuPrompt.kannada}`,
+          telugu: `సరే, రద్దు చేయబడింది. ${menuPrompt.telugu}`,
+          text: `ठीक है, रद्द कर दिया। ${menuPrompt.text}`,
+          gloss: `Theek hai, radd kar diya. ${menuPrompt.gloss}`,
+        });
+      }
+      if (agreed || intent === pendingAction) {
+        session.unheard = 0;
+        session.clarified = false;
+        return pendingAction === 'callback' ? callback(session) : confirmHearingDate(session);
+      }
+    }
     const confirmedCase = confirmation?.type === 'case' && (agreed || parseCaseChoice(resolvedValue) === confirmation.choice);
     const confirmedIntent = confirmation?.type === 'intent' && (agreed || intent === confirmation.intent);
     if (confirmation && (denied || (uncertain && !confirmedCase && !confirmedIntent))) return askAgain(session);
+
+    const needsActionConfirm = kind === 'speech' && confidence !== undefined && confidence > 0 && confidence < 0.75;
+    if (needsActionConfirm && (intent === 'callback' || intent === 'confirm_date')) {
+      session.pendingAction = intent;
+      session.unheard = 0;
+      if (intent === 'callback') {
+        return reply(session, {
+          english: 'Should I book a volunteer callback for you? Say yes or no, or press zero.',
+          kannada: 'ನಿಮಗಾಗಿ ಸ್ವಯಂಸೇವಕರ ಕಾಲ್‌ಬ್ಯಾಕ್ ಬುಕ್ ಮಾಡಲೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ, ಅಥವಾ ಸೊನ್ನೆ ಒತ್ತಿರಿ.',
+          telugu: 'మీ కోసం వాలంటీర్ కాల్‌బ్యాక్ బుక్ చేయాలా? అవును లేదా కాదు అని చెప్పండి, లేదా సున్నా నొక్కండి.',
+          text: 'क्या आप स्वयंसेवक से कॉलबैक बुक करना चाहते हैं? हाँ या नहीं बोलिए, या शून्य दबाइए।',
+          gloss: 'Kya aap swayamsevak se callback book karna chahte hain? Haan ya nahi boliye, ya zero dabaiye.',
+        });
+      }
+      return reply(session, {
+        english: 'Should I confirm that you noted the next hearing date? Say yes or no.',
+        kannada: 'ಮುಂದಿನ ವಿಚಾರಣಾ ದಿನಾಂಕವನ್ನು ಗುರುತಿಸಿದ್ದೀರಿ ಎಂದು ದೃಢೀಕರಿಸಲೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಹೇಳಿ.',
+        telugu: 'తదుపరి విచారణ తేదీని గుర్తుంచుకున్నారని నిర్ధారించాలా? అవును లేదా కాదు అని చెప్పండి.',
+        text: 'क्या मैं अगली सुनवाई की तारीख़ पक्की मान लूँ? हाँ या नहीं बोलिए।',
+        gloss: 'Kya main agli sunwai ki tareekh pakki maan loon? Haan ya nahi boliye.',
+      });
+    }
 
     if (session.stage === 'pick') {
       if (intent === 'callback') return callback(session);

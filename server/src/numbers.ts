@@ -101,8 +101,8 @@ export function stripAmbientChatter(text: string): string {
 /** Masks PIN/OTP digits and long numeric identifiers while leaving case/year numbers intact. */
 export function maskSensitiveNumbers(text: string): string {
   return latinDigits(text)
-    .replace(/(?:\b(?:pin|otp)\b|पिन|ओटीपी)\s*(?:है|is|:|=)?\s*(?:\d[\s-]*){3,6}/giu, (m) => m.replace(/\d/g, '•'))
-    .replace(/(?:\d[\s-]*){3,6}(?=\s*(?:\b(?:pin|otp)\b|पिन|ओटीपी))/giu, (m) => m.replace(/\d/g, '•'))
+    .replace(/(?:\b(?:pin|otp|code|passcode)\b|पिन|ओटीपी|कोड)\s*(?:है|is|:|=)?\s*(?:\d[\s-]*){3,6}/giu, (m) => m.replace(/\d/g, '•'))
+    .replace(/(?:\d[\s-]*){3,6}(?=\s*(?:\b(?:pin|otp|code|passcode)\b|पिन|ओटीपी|कोड))/giu, (m) => m.replace(/\d/g, '•'))
     .replace(/\b\d{6,}\b/g, (m) => '•'.repeat(m.length));
 }
 

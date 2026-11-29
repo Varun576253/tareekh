@@ -255,4 +255,25 @@ describe('call turns', () => {
     expect(parsed.some((turn) => turn.role === 'ai' && turn.text.includes('रिकॉर्ड में अलग-अलग'))).toBe(true);
     expect(row.context_json).not.toContain('4567');
   });
+
+  it('requires read-back confirmation before booking a callback on medium/low-confidence speech', () => {
+    const before = (db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n;
+    const { sessionId } = calls.start('confirm-cb-line', false);
+    calls.input('confirm-cb-line', sessionId, 'text', '1234');
+    const staged = calls.input('confirm-cb-line', sessionId, 'speech', 'callback', 0.62);
+    expect(staged.event).toBeUndefined();
+    expect(staged.text).toContain('कॉलबैक');
+    expect((db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n).toBe(before);
+
+    const cancelled = calls.input('confirm-cb-line', sessionId, 'speech', 'नहीं', 0.9);
+    expect(cancelled.event).toBeUndefined();
+    expect(cancelled.text).toContain('रद्द');
+    expect((db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n).toBe(before);
+
+    const stagedAgain = calls.input('confirm-cb-line', sessionId, 'speech', 'callback', 0.65);
+    expect(stagedAgain.event).toBeUndefined();
+    const confirmed = calls.input('confirm-cb-line', sessionId, 'speech', 'हाँ', 0.92);
+    expect(confirmed.event).toBe('callback');
+    expect((db.prepare('SELECT COUNT(*) AS n FROM callbacks').get() as { n: number }).n).toBe(before + 1);
+  });
 });
