@@ -30,7 +30,8 @@ if (sarvamStatus().status === 'configured') {
   void prewarmFixedPrompts(fixedPhonePrompts);
 }
 const app = express();
-app.set('trust proxy', 1);
+const proxyHops = Number(process.env.TRUST_PROXY);
+app.set('trust proxy', Number.isInteger(proxyHops) && proxyHops >= 0 ? proxyHops : (process.env.RENDER ? 1 : false));
 const site = fileURLToPath(new URL('../../web/dist/', import.meta.url));
 app.disable('x-powered-by');
 app.use((_req, res, next) => {

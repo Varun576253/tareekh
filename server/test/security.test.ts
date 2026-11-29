@@ -4,7 +4,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hashPhone, openDatabase, type Db } from '../src/db.js';
+import { appendReviewAudit, hashPhone, openDatabase, verifyReviewAudit, type Db } from '../src/db.js';
 import { liveDemoEnabled } from '../src/live.js';
 import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
@@ -136,5 +136,36 @@ describe('security regression controls', () => {
       if (prevDemo === undefined) delete process.env.DEMO_RESET; else process.env.DEMO_RESET = prevDemo;
       if (prevLive === undefined) delete process.env.ENABLE_LIVE_DEMO; else process.env.ENABLE_LIVE_DEMO = prevLive;
     }
+  });
+
+  it('detects tampered or deleted entries in the review_audit hash chain', () => {
+    appendReviewAudit(db, {
+      entityType: 'order_approve',
+      entityId: 1,
+      caseId: 1,
+      reviewer: 'Volunteer A',
+      payload: { verified: true },
+      createdAt: '2026-11-29T10:00:00Z',
+    });
+    appendReviewAudit(db, {
+      entityType: 'date_correction',
+      entityId: 2,
+      caseId: 1,
+      reviewer: 'Volunteer B',
+      payload: { nextDate: '2026-12-04' },
+      createdAt: '2026-11-29T10:05:00Z',
+    });
+    expect(verifyReviewAudit(db).valid).toBe(true);
+
+    // Tamper with payload_json of first entry
+    const first = db.prepare('SELECT id, payload_json FROM review_audit ORDER BY id ASC LIMIT 1').get() as { id: number; payload_json: string };
+    db.prepare('UPDATE review_audit SET payload_json = ? WHERE id = ?').run('{"tampered":true}', first.id);
+    expect(verifyReviewAudit(db).valid).toBe(false);
+
+    // Restore payload_json, then delete middle/first entry to break prev_hash chain
+    db.prepare('UPDATE review_audit SET payload_json = ? WHERE id = ?').run(first.payload_json, first.id);
+    expect(verifyReviewAudit(db).valid).toBe(true);
+    db.prepare('DELETE FROM review_audit WHERE id = ?').run(first.id);
+    expect(verifyReviewAudit(db).valid).toBe(false);
   });
 });

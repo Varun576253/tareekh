@@ -118,12 +118,22 @@ export async function extractOrderUpload(input: {
   const name = (input.name ?? '').toLowerCase();
   const mime = (input.mimeType ?? '').toLowerCase();
   const base64 = input.contentBase64.replace(/^data:[^;]+;base64,/iu, '').trim();
-  if (!base64) return { ok: false, reason: 'empty', message: 'Choose a non-empty order file.' };
+  if (!base64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(base64)) {
+    return { ok: false, reason: 'invalid', message: 'Upload a valid base64 order file.' };
+  }
   const buffer = Buffer.from(base64, 'base64');
   if (!buffer.length) return { ok: false, reason: 'empty', message: 'The uploaded file is empty.' };
+  if (buffer.length > 4 * 1024 * 1024) {
+    return { ok: false, reason: 'invalid', message: 'Decoded file exceeds the 4 MB limit.' };
+  }
 
   if (mime === 'text/plain' || mime === 'text/html' || name.endsWith('.txt') || name.endsWith('.html') || name.endsWith('.htm')) {
-    const raw = buffer.toString('utf8');
+    let raw: string;
+    try {
+      raw = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+    } catch {
+      return { ok: false, reason: 'invalid', message: 'Text order files must be valid UTF-8.' };
+    }
     const cleaned = (mime === 'text/html' || name.endsWith('.html') || name.endsWith('.htm'))
       ? raw.replace(/<style[\s\S]*?<\/style>/giu, ' ').replace(/<script[\s\S]*?<\/script>/giu, ' ').replace(/<[^>]+>/gu, ' ')
       : raw;

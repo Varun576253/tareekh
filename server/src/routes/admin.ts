@@ -316,8 +316,9 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
     res.status(201).json({ id: Number(created.lastInsertRowid) });
   });
 
-  function hasAllowedFileSignature(base64: string, name?: string, mimeType?: string): boolean {
-    if (!/^[A-Za-z0-9+/=\r\n]+$/.test(base64)) return false;
+  function hasAllowedFileSignature(rawInput: string, name?: string, mimeType?: string): boolean {
+    const base64 = rawInput.replace(/^data:[^;]+;base64,/iu, '').trim();
+    if (!base64 || !/^[A-Za-z0-9+/=\r\n]+$/.test(base64)) return false;
     const raw = Buffer.from(base64.slice(0, 64), 'base64');
     if (raw.length === 0) return false;
     const isPdf = raw.subarray(0, 5).toString('ascii') === '%PDF-';
