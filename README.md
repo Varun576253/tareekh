@@ -86,7 +86,7 @@ npm ci && npm run build && npm start
 - **Browser E2E check (`npm run test:e2e`)**: Headless Playwright (`scripts/browser_check.mjs`) verifying a full simulator call (`1234` → `OS 214/2019` → next date) and `/admin` login with zero page errors.
 - **Automated evaluation (`npm run evaluate`)**: Generates [docs/EVAL.md](docs/EVAL.md) — **100%** intent accuracy across 152 utterances, **100%** ambient-chatter robustness, **100%** garbled-ASR accuracy, **100%** PIN redaction, and **100%** hearing-date extraction precision/recall.
 - **CI & Additional Docs**: [CI workflow](.github/workflows/ci.yml), [grounding evaluation](docs/eval-results.md), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
-- **Wispr Flow**: Used across the team (`Nov 19–30, 2026`, powered by Canto-2) to dictate Hindi voice-test phrases (*"एक, दो, तीन, चार।"*), Ramkali's Sitapur product/user-journey specifications, and engineering/verification prompts for the simulator, chatter stripping, mic noise guard, and read-back confirmation gate.
+- **Wispr Flow**: Used by all 3 teammates (`Nov 19–30, 2026`, powered by Canto-2) to dictate the core product & architecture prompts (PIN-gated helpline, grounded answer engine, call simulator, and volunteer review desk), Ramkali's Sitapur user-journey spec, Hindi/Awadhi test phrases (*"एक, दो, तीन, चार।"*, *"अगली तारीख कब है"*, *"हमका कब जाए का है"*), and verification/hardening prompts.
 
 ## Five-person demo usage
 
