@@ -159,8 +159,34 @@ export function Admin({ status }: { status: Status | null }) {
   const queueItems: QueueItem[] = [];
   if (data) {
     const nowMs = Date.parse(data.clock);
+    const fortyEightHoursMs = 2 * 86_400_000;
     const sevenDaysMs = 7 * 86_400_000;
     const caseMap = new Map(data.cases.map((c) => [c.id, c]));
+
+    // Urgent cases: hearing within 48h AND (unverified/conflicting/expired record or unconfirmed reminder)
+    for (const c of data.cases) {
+      const nextFact = data.facts.find((f) => f.caseId === c.id && f.kind === 'next_date' && !f.supersededAt && f.status === 'approved');
+      const rem = data.reminders.find((r) => r.caseId === c.id && r.status !== 'cancelled');
+      const dateStr = (nextFact?.value?.date as string | undefined) ?? rem?.hearingDate;
+      if (!dateStr) continue;
+      const hearingMs = Date.parse(`${dateStr}T10:00:00+05:30`);
+      if (!Number.isFinite(hearingMs) || !Number.isFinite(nowMs) || hearingMs < nowMs || hearingMs - nowMs > fortyEightHoursMs) continue;
+      const hasUnverified = data.orders.some((o) => o.caseId === c.id && !o.verified);
+      const hasConflict = data.facts.some((f) => f.caseId === c.id && f.status === 'conflict' && !f.supersededAt);
+      const unconfirmed = rem && !rem.confirmedAt;
+      if (hasUnverified || hasConflict || unconfirmed) {
+        queueItems.push({
+          id: `urgent-${c.id}`,
+          urgency: 0,
+          badge: t('Urgent (<48h)'),
+          badgeClass: 'conflict',
+          title: c.caseNo,
+          detail: `${formatDate(dateStr, adminLang)} · ${hasUnverified || hasConflict ? t('Needs verification') : t('Unconfirmed reminder')}`,
+          actionLabel: t('Open case'),
+          onAction: () => { setSelectedCaseId(c.id); setSection('cases'); },
+        });
+      }
+    }
 
     for (const cb of data.callbacks.filter((row) => row.status === 'open')) {
       queueItems.push({

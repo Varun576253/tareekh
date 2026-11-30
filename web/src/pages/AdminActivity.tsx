@@ -150,6 +150,18 @@ export function AdminReminders({ data, mutate, busy }: { data: AdminData; mutate
   );
 }
 
+function formatWaitSla(requestedAt: string, clock: string): { label: string; overdue: boolean } | null {
+  const start = Date.parse(requestedAt);
+  const now = Date.parse(clock);
+  if (!Number.isFinite(start) || !Number.isFinite(now) || now < start) return null;
+  const mins = Math.floor((now - start) / 60_000);
+  if (mins < 60) return { label: `${mins}m`, overdue: false };
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return { label: `${hours}h ${mins % 60}m`, overdue: hours >= 2 };
+  const days = Math.floor(hours / 24);
+  return { label: `${days}d ${hours % 24}h`, overdue: true };
+}
+
 export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate: AdminMutation; busy: boolean }) {
   const t = useAdminText();
   const lang = useContext(AdminLanguage);
@@ -225,7 +237,13 @@ export function AdminCallbacks({ data, mutate, busy }: { data: AdminData; mutate
                       </details>
                     )}
                   </td>
-                  <td><time dateTime={row.lastRequestedAt} title={row.lastRequestedAt}>{formatDate(row.lastRequestedAt, lang, 'seconds')}</time></td>
+                  <td>
+                    <time dateTime={row.lastRequestedAt} title={row.lastRequestedAt}>{formatDate(row.lastRequestedAt, lang, 'seconds')}</time>
+                    {row.status === 'open' && (() => {
+                      const sla = formatWaitSla(row.lastRequestedAt, data.clock);
+                      return sla ? <span className={`sla-pill${sla.overdue ? ' is-overdue' : ''}`}>{t('Waiting')} {sla.label}</span> : null;
+                    })()}
+                  </td>
                   <td><StatusBadge status={row.status} /></td>
                   <td>
                     <div className="inline-actions">

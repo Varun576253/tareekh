@@ -79,6 +79,15 @@ export interface Callback {
   context?: CallbackTurn[];
 }
 
+export interface AuditEntry {
+  id: number;
+  entityType: 'order_approve' | 'date_correction';
+  entityId: number;
+  caseId: number;
+  reviewer: string;
+  createdAt: string;
+}
+
 export interface AdminData {
   clock: string;
   canReset?: boolean;
@@ -92,6 +101,7 @@ export interface AdminData {
   callbacks: Callback[];
   telephony: { status: string };
   audit?: { valid: boolean; entries: number; latestHash: string | null };
+  auditEntries?: AuditEntry[];
   metrics?: {
     totalTurns: number;
     answeredTurns: number;

@@ -512,6 +512,43 @@ function CaseDetails({ current, data, mutate, busy }: { current: AdminCase; data
             </table>
           </div>
         )}
+        {(() => {
+          const events: { id: string; ts: string; kind: string; detail: string }[] = [
+            ...(data.auditEntries ?? []).filter((a) => a.caseId === current.id).map((a) => ({
+              id: `aud-${a.id}`,
+              ts: a.createdAt,
+              kind: a.entityType === 'order_approve' ? t('Order approved') : t('Date corrected'),
+              detail: a.reviewer,
+            })),
+            ...data.reminders.filter((r) => r.caseId === current.id).map((r) => ({
+              id: `rem-${r.id}`,
+              ts: r.confirmedAt ?? r.scheduledFor,
+              kind: r.confirmedAt ? t('Reminder acknowledged') : `${t('Reminder')} (${t(r.status)})`,
+              detail: `${r.callerName} · ${formatDate(r.hearingDate, lang)}`,
+            })),
+            ...data.callbacks.filter((cb) => cb.caseId === current.id).map((cb) => ({
+              id: `cb-${cb.id}`,
+              ts: cb.lastRequestedAt,
+              kind: `${t('Callback')} (${t(cb.status)})`,
+              detail: `${cb.callerName || t('Unidentified caller')} · ${cb.reason}`,
+            })),
+          ].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+          if (!events.length) return null;
+          return (
+            <div className="case-timeline" data-testid="case-timeline">
+              <h4>{t('Case activity timeline')}</h4>
+              <ul>
+                {events.slice(0, 12).map((ev) => (
+                  <li key={ev.id}>
+                    <strong>{ev.kind}</strong>
+                    <span>{ev.detail}</span>
+                    <small>{formatDate(ev.ts, lang, true)} IST</small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })()}
       </section>
     </div>
   );

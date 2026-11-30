@@ -195,6 +195,8 @@ export function adminRoutes(db: Db, calls: CallService, telephony: TelephonyAdap
       }),
       telephony: telephony.status(),
       audit: verifyReviewAudit(db),
+      auditEntries: db.prepare(`SELECT id, entity_type AS entityType, entity_id AS entityId, case_id AS caseId, reviewer, created_at AS createdAt
+        FROM review_audit ORDER BY id DESC LIMIT 100`).all(),
       metrics: {
         ...summary,
         byIntent,
