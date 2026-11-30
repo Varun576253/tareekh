@@ -15,7 +15,11 @@ docker compose up --build
 ```
 
 Open **[Call Simulator](http://localhost:8080)** or **[Volunteer Desk](http://localhost:8080/admin)** (demo password: `tareekh-demo`).  
-For a local run on Node.js 22+: `npm ci && npm run build && npm start` (set `CLOCK=demo` to use the November 2026 test clock).
+For a local run on Node.js 22+:
+```bash
+cp .env.example .env   # optional: runs with zero keys (browser speech + keypad), or add GROQ_API_KEY / SARVAM_API_KEY
+npm ci && npm run build && npm start
+```
 
 ### 1-Tap or Manual Walkthrough
 1. **Instant demo:** Click **डेमो कॉल चलाएँ** / **Watch demo call** in the simulator to auto-play a 4-turn call (`1234` → `OS 214/2019` → next date → documents).
