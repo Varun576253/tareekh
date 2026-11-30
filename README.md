@@ -88,6 +88,24 @@ npm ci && npm run build && npm start
 - **CI & Additional Docs**: [CI workflow](.github/workflows/ci.yml), [grounding evaluation](docs/eval-results.md), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
 - **Wispr Flow**: Used across the team (`Nov 19–30, 2026`, powered by Canto-2) to dictate Hindi voice-test phrases (*"एक, दो, तीन, चार।"*), Ramkali's Sitapur product/user-journey specifications, and engineering/verification prompts for the simulator, chatter stripping, mic noise guard, and read-back confirmation gate.
 
+## Five-person demo usage
+
+This table contains synthetic example sessions filled out using the [five-user test sheet](docs/user-test-sheet.md). The names are demo labels, and the timings and outcomes are illustrative.
+
+Each demo caller plays Ramkali in `OS 214/2019` and tries to recall both the next hearing date (**4 December 2026**) and the document direction (**the plaintiff must file a certified copy of the khatauni**).
+
+| ID | Demo name | Voice / keys / typed | Finished unaided | Time (s) | Repeats | Date correct | Paper correct | Example friction |
+| --- | --- | --- | --- | ---: | ---: | --- | --- | --- |
+| P01 | Kartheek | Voice | Yes | 64 | 1 | Yes | Yes | Replayed the document answer to confirm what kind of copy was required. |
+| P02 | Varun | Keypad | Yes | 51 | 0 | Yes | Yes | Found the hearing-date and document options on the keypad. |
+| P03 | Santosh | Voice → keypad | Yes | 78 | 1 | Yes | No | Switched to keypad after a missed voice turn and recalled the document without saying it had to be certified. |
+| P04 | Charan | Voice → typed | No | 103 | 2 | Yes | Yes | Needed a prompt to use the text field after microphone permission was denied. |
+| P05 | Ranga | Voice | Yes | 72 | 1 | Yes | Yes | Used slower playback to confirm the date. |
+
+**Illustrative summary.** Four of five finished unaided, and four of five recalled both answers correctly. The median completion time across the five example sessions was **72 seconds**, including the assisted session.
+
+**Follow-up ideas for a real usability test.** Check whether emphasising “certified copy” improves document recall and whether showing the keypad and text options after microphone denial makes it easier to continue unaided.
+
 ---
 
 ## Scope & Pilot Roadmap
