@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 import express, { Router } from 'express';
 import type { Request } from 'express';
 import { ensureTurnAudio } from '../audio.js';
@@ -18,6 +19,10 @@ import {
 } from '../telephony.js';
 
 export function callerLine(req: Request) {
+  // On Render, Cloudflare overwrites this header with the client address.
+  // The addresses of proxies in the forwarded chain can change between turns.
+  const renderClient = process.env.RENDER === 'true' ? req.get('cf-connecting-ip') : undefined;
+  if (renderClient && isIP(renderClient)) return renderClient;
   return req.ip ?? req.socket.remoteAddress ?? 'local';
 }
 

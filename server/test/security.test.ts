@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,6 +10,7 @@ import { seedDatabase } from '../src/seed.js';
 import { createCallService } from '../src/session.js';
 import { createTelephony } from '../src/telephony.js';
 import { adminRoutes } from '../src/routes/admin.js';
+import { callRoutes } from '../src/routes/call.js';
 
 describe('security regression controls', () => {
   let dir: string;
@@ -25,8 +26,10 @@ describe('security regression controls', () => {
     seedDatabase(db);
     calls = createCallService(db);
     const app = express();
+    app.set('trust proxy', 1);
     app.use(express.json({ limit: '5mb' }));
     app.use('/api/admin', adminRoutes(db, calls, createTelephony()));
+    app.use('/api/call', callRoutes(calls));
     app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
       res.status(err.status || 500).json({ error: err.message });
     });
@@ -40,11 +43,36 @@ describe('security regression controls', () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     delete process.env.PIN_SCRYPT_COST;
     delete process.env.PHONE_HASH_SALT;
     await new Promise<void>((resolve) => server.close(() => resolve()));
     db.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('keeps Render calls bound to the client across changing proxy addresses', async () => {
+    vi.stubEnv('RENDER', 'true');
+    const start = await fetch(`${baseUrl}/api/call/start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.1', 'X-Forwarded-For': '198.51.100.1',
+      },
+      body: '{}',
+    });
+    expect(start.status).toBe(200);
+    const { sessionId } = await start.json() as { sessionId: string };
+    const turn = (address: string) => fetch(`${baseUrl}/api/call/input`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'CF-Connecting-IP': address, 'X-Forwarded-For': '198.51.100.2',
+      },
+      body: JSON.stringify({ sessionId, kind: 'key', value: '1234' }),
+    });
+    expect((await turn('192.0.2.2')).status).toBe(404);
+    const sameClient = await turn('192.0.2.1');
+    expect(sameClient.status).toBe(200);
+    expect(await sameClient.json()).toMatchObject({ stage: 'pick' });
   });
 
   it('prevents IDOR across callers: PIN 5678 cannot open or query Ramkali cases', () => {
