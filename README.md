@@ -4,6 +4,10 @@
 
 **[▶ Watch Live Demo Video (YouTube)](https://youtu.be/3Ll_95wAZf0)**
 
+**[Live deployment](https://tareekh-w87t.onrender.com)**
+
+**[Volunteer Desk](https://tareekh-w87t.onrender.com/admin)** · Demo login password `Tareekh-Demo123`
+
 Tareekh answers next hearing dates, last court orders, required documents, and personal-appearance directions strictly from volunteer-reviewed SQLite records. When a record is missing, expired, or contradictory, Tareekh never guesses — it offers a volunteer callback with privacy-safe handoff context.
 
 ![Call simulator showing the court-diary date card and verified source](deck/assets/call-simulator.png)
