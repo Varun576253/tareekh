@@ -2,6 +2,8 @@
 
 **Voice-first court date & order helpline for civil litigants in Sitapur (Hindi, Awadhi, Hinglish, and English).**
 
+**[▶ Watch Live Demo Video (YouTube)](https://youtu.be/3Ll_95wAZf0)**
+
 Tareekh answers next hearing dates, last court orders, required documents, and personal-appearance directions strictly from volunteer-reviewed SQLite records. When a record is missing, expired, or contradictory, Tareekh never guesses — it offers a volunteer callback with privacy-safe handoff context.
 
 ![Call simulator showing the court-diary date card and verified source](deck/assets/call-simulator.png)
@@ -80,11 +82,11 @@ npm ci && npm run build && npm start
 | Speech STT / TTS | Sarvam Saaras `v4` & Bulbul `v3` (`SARVAM_API_KEY`) | Browser speech + keypad fallback when unconfigured or offline |
 | Live phone calls | Twilio (`TELEPHONY_PROVIDER=twilio`) | Signed webhooks, `PHONE_STT=saaras`, `MachineDetection=Enable`, `15100` / `LEGAL_AID_DIAL` |
 
-- **Automated tests (`npm test`)**: **307 Vitest tests** across 10 test files (intents, grounding, spoken Hindi/Awadhi, UP order extraction, session flow, volunteer handoff context, Twilio webhooks, and security regression controls in `server/test/security.test.ts`).
+- **Automated tests (`npm test`)**: **308 Vitest tests** across 10 test files (intents, grounding, spoken Hindi/Awadhi, UP order extraction, session flow, volunteer handoff context, Twilio webhooks, and security regression controls in `server/test/security.test.ts`).
 - **Browser E2E check (`npm run test:e2e`)**: Headless Playwright (`scripts/browser_check.mjs`) verifying a full simulator call (`1234` → `OS 214/2019` → next date) and `/admin` login with zero page errors.
 - **Automated evaluation (`npm run evaluate`)**: Generates [docs/EVAL.md](docs/EVAL.md) — **100%** intent accuracy across 152 utterances, **100%** ambient-chatter robustness, **100%** garbled-ASR accuracy, **100%** PIN redaction, and **100%** hearing-date extraction precision/recall.
 - **CI & Additional Docs**: [CI workflow](.github/workflows/ci.yml), [grounding evaluation](docs/eval-results.md), [speech evaluation](docs/speech-eval.md), [demo script](docs/DEMO_SCRIPT.md), and [five-user test sheet](docs/user-test-sheet.md).
-- **Wispr Flow**: The repository has no confirmed usage records to report yet; teammates should add only verified usage numbers before final submission.
+- **Wispr Flow**: Used across the team (`Nov 19–30, 2026`, powered by Canto-2) to dictate Hindi voice-test phrases (*"एक, दो, तीन, चार।"*), Ramkali's Sitapur product/user-journey specifications, and engineering/verification prompts for the simulator, chatter stripping, mic noise guard, and read-back confirmation gate.
 
 ---
 
